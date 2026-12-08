@@ -1,0 +1,56 @@
+using System;
+using System.IO;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace SecretSpot
+{
+    internal static class Program
+    {
+        private static string folder;
+        private static int reported;
+
+        [STAThread]
+        private static void Main()
+        {
+            folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SecretSpot");
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (sender, e) => Report(e.Exception, true);
+            AppDomain.CurrentDomain.UnhandledException += (sender, e) => Report(e.ExceptionObject as Exception, false);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+
+            bool first;
+            using (var instance = new Mutex(true, @"Local\SecretSpot.Desktop.86E47EA2", out first))
+            {
+                if (!first)
+                {
+                    MessageBox.Show("O SecretSpot já está aberto. Para trocar de versão, use Sair do SecretSpot no menu do ícone da bandeja e abra o novo executável.",
+                        "SecretSpot", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+
+                using (var app = new DesktopSession(new LocalStore(folder)))
+                    Application.Run(app);
+                instance.ReleaseMutex();
+            }
+        }
+
+        private static void Report(Exception error, bool canContinue)
+        {
+            string log = Path.Combine(folder, "error.log");
+            try
+            {
+                Directory.CreateDirectory(folder);
+                File.AppendAllText(log, DateTime.Now.ToString("u") + Environment.NewLine + error + Environment.NewLine + Environment.NewLine);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+
+            // A failure inside a timer can repeat. Tell the player once and keep the session running.
+            if (!canContinue || Interlocked.Exchange(ref reported, 1) != 0) return;
+            MessageBox.Show("O SecretSpot encontrou um erro inesperado e continua em execução. Os detalhes foram salvos em "
+                + log + ".", "SecretSpot", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+}

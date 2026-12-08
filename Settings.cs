@@ -1,0 +1,141 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Xml.Serialization;
+using System.Windows.Forms;
+
+namespace SecretSpot
+{
+    public enum GamePauseMode { Escape, FocusLoss, None }
+    public enum WindowPreset { Original, Compact, WorkArea, Scene }
+
+    internal sealed class DisplayOption
+    {
+        public string Id { get; set; }
+        public string Name { get; set; }
+
+        public override string ToString() { return Name; }
+    }
+
+    public sealed class GameProfile
+    {
+        public GameProfile()
+        {
+            Scene = SceneTheme.BlueLake;
+            Brightness = 100;
+        }
+
+        public uint AppId { get; set; }
+        public WindowPreset Preset { get; set; }
+        public bool PauseOnFocusLoss { get; set; }
+        public GamePauseMode PauseMode { get; set; }
+        public bool ShouldSerializePauseOnFocusLoss() { return false; }
+        public string MonitorId { get; set; }
+        public string CompactSize { get; set; }
+        public SceneTheme Scene { get; set; }
+        public int Brightness { get; set; }
+        public bool HideGameTaskbar { get; set; }
+    }
+
+    public sealed class Settings
+    {
+        public const Keys DefaultShortcut = Keys.F1;
+
+        public Settings()
+        {
+            Profiles = new List<GameProfile>();
+            WallpaperDisplays = 1;
+        }
+
+        public List<GameProfile> Profiles { get; set; }
+        public int Version { get; set; }
+        public uint SelectedId { get; set; }
+        public string SteamRoot { get; set; }
+        public string WallpaperPath { get; set; }
+        public int WallpaperDisplays { get; set; }
+
+        internal bool Upgrade()
+        {
+            if (Version >= 6) return false;
+            if (Version < 2)
+                foreach (GameProfile profile in Profiles)
+                    if (profile.Preset == WindowPreset.Original) profile.Preset = WindowPreset.Scene;
+            if (Version < 4)
+                foreach (GameProfile profile in Profiles)
+                    if (profile.Scene == SceneTheme.Bedroom || (profile.AppId == DistraintDisplayMode.AppId && profile.Preset == WindowPreset.Scene))
+                        profile.Scene = SceneTheme.BlueLake;
+            foreach (GameProfile profile in Profiles)
+            {
+                if (Version < 5 && profile.AppId == DistraintDisplayMode.AppId) profile.HideGameTaskbar = true;
+                if (profile.PauseOnFocusLoss) profile.PauseMode = GamePauseMode.FocusLoss;
+            }
+            Version = 6;
+            return true;
+        }
+
+        internal GameProfile Profile(uint id)
+        {
+            GameProfile profile = Profiles.Find(item => item.AppId == id);
+            if (profile == null)
+            {
+                profile = new GameProfile { AppId = id, Preset = WindowPreset.Scene };
+                if (id != 0) Profiles.Add(profile);
+            }
+            return profile;
+        }
+    }
+
+    public sealed class WindowRecovery
+    {
+        public long Handle { get; set; }
+        public uint ProcessId { get; set; }
+        public long StartedUtc { get; set; }
+        public uint AppId { get; set; }
+        public string InstallDirectory { get; set; }
+    }
+
+    internal sealed class LocalStore
+    {
+        private readonly string folder;
+
+        internal LocalStore(string folder) { this.folder = folder; }
+
+        internal T Read<T>(string name) where T : class
+        {
+            try
+            {
+                var serializer = new XmlSerializer(typeof(T));
+                using (FileStream stream = File.OpenRead(Path.Combine(folder, name)))
+                    return (T)serializer.Deserialize(stream);
+            }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+            catch (InvalidOperationException) { return null; }
+        }
+
+        internal bool Write<T>(string name, T value)
+        {
+            string path = Path.Combine(folder, name);
+            string temporary = path + ".tmp";
+            try
+            {
+                Directory.CreateDirectory(folder);
+                using (FileStream stream = File.Create(temporary))
+                    new XmlSerializer(typeof(T)).Serialize(stream, value);
+                if (File.Exists(path)) File.Replace(temporary, path, null);
+                else File.Move(temporary, path);
+                return true;
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+            catch (InvalidOperationException) { return false; }
+        }
+
+        internal void Delete(string name)
+        {
+            try { File.Delete(Path.Combine(folder, name)); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+}

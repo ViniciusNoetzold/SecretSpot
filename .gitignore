@@ -1,0 +1,8 @@
+# Executáveis gerados por build.cmd (publicados em Releases)
+dist/
+*.exe
+*.pdb
+
+# Artefatos locais de teste
+.real-smoke/
+*.tmp
