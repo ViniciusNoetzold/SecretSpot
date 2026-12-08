@@ -35,8 +35,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
+          RELEASE_ID: ${{ github.event.release.id }}
           REPOSITORY: ${{ github.repository }}
         run: |
           gh release upload $env:TAG dist/SecretSpot.exe --clobber --repo $env:REPOSITORY
-          $hash = (Get-FileHash dist/SecretSpot.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $hash = (Get-FileHash dist/SecretSpot.exe -Algorithm SHA256).Hash
           Write-Host "SHA256 (SecretSpot.exe) = $hash"
+
+          # Notes written with the placeholder __SHA256__ get the hash of the file just attached.
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+          $url = "https://api.github.com/repos/$env:REPOSITORY/releases/$env:RELEASE_ID"
+          $release = Invoke-RestMethod -Uri $url -Headers $headers
+          if ($release.body -and $release.body.Contains('__SHA256__')) {
+            $payload = @{ body = $release.body.Replace('__SHA256__', $hash) } | ConvertTo-Json
+            Invoke-RestMethod -Method Patch -Uri $url -Headers $headers -Body $payload -ContentType 'application/json; charset=utf-8' | Out-Null
+            Write-Host 'SHA256 preenchido nas notas do release.'
+          }
