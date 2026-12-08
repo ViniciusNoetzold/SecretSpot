@@ -8,6 +8,7 @@
 [![.NET Framework 4.8](https://img.shields.io/badge/.NET%20Framework-4.8-512BD4?logo=dotnet&logoColor=white)](#-compilar-a-partir-do-código)
 [![Steam](https://img.shields.io/badge/Steam-jogos%20instalados-1B2838?logo=steam&logoColor=white)](#-compatibilidade)
 [![Portátil](https://img.shields.io/badge/instalação-nenhuma%20·%20um%20só%20.exe-F7C477)](#-começando)
+[![Licença MIT](https://img.shields.io/badge/licença-MIT-3FB950)](LICENSE)
 
 [**⬇️ Baixar**](https://github.com/ViniciusNoetzold/SecretSpot/releases/latest) ·
 [Como usar](#-começando) ·
@@ -235,6 +236,10 @@ Os temas e o wallpaper da interface foram gerados com o ImageGen integrado. As m
 ## 🤝 Contribuindo
 
 Encontrou um jogo que não se comporta bem ou tem uma ideia de tema? Abra uma [issue](https://github.com/ViniciusNoetzold/SecretSpot/issues) contando o jogo, o modo de janela e o que aconteceu. Pull requests são bem-vindos.
+
+## 📜 Licença
+
+Distribuído sob a [licença MIT](LICENSE). Você pode usar, copiar, modificar e redistribuir o SecretSpot livremente, inclusive em projetos comerciais, desde que mantenha o aviso de copyright e a licença.
 
 <div align="center">
 <br>
