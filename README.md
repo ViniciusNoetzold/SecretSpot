@@ -2,11 +2,11 @@
 
 # 🌙 SecretSpot
 
-**Seu jogo da Steam numa janela compacta, sobre um wallpaper bonito, sumindo e voltando com uma tecla.**
+**Seu jogo — da Steam ou de fora dela — numa janela compacta, sobre um wallpaper bonito, sumindo e voltando com uma tecla.**
 
 [![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)](#requisitos)
 [![.NET Framework 4.8](https://img.shields.io/badge/.NET%20Framework-4.8-512BD4?logo=dotnet&logoColor=white)](#-compilar-a-partir-do-código)
-[![Steam](https://img.shields.io/badge/Steam-jogos%20instalados-1B2838?logo=steam&logoColor=white)](#-compatibilidade)
+[![Steam e outros](https://img.shields.io/badge/jogos-Steam%20%2B%20qualquer%20.exe-1B2838?logo=steam&logoColor=white)](#-jogos-de-fora-da-steam)
 [![Portátil](https://img.shields.io/badge/instalação-nenhuma%20·%20um%20só%20.exe-F7C477)](#-começando)
 [![Licença MIT](https://img.shields.io/badge/licença-MIT-3FB950)](LICENSE)
 
@@ -25,17 +25,19 @@
 
 ## ✨ O que é
 
-O **SecretSpot** é um utilitário gratuito para Windows que cuida da **janela** dos seus jogos da Steam. Você escolhe o jogo, o monitor, o tamanho e um tema de fundo. O SecretSpot abre o jogo pela Steam, encaixa a janela onde você pediu e deixa um atalho sempre pronto:
+O **SecretSpot** é um utilitário gratuito para Windows que cuida da **janela** dos seus jogos: os da Steam aparecem sozinhos, e qualquer outro (Minecraft, jogos baixados por fora, emuladores) entra indicando o executável. Você escolhe o jogo, o monitor, o tamanho e um tema de fundo. O SecretSpot abre o jogo, encaixa a janela onde você pediu e deixa um atalho sempre pronto:
 
 > **F1** recolhe o jogo. **F1** de novo traz ele de volta, no mesmo lugar.
 
-A partida continua sendo a do próprio jogo. O SecretSpot não injeta nada no jogo nem mexe nos arquivos dele: ele posiciona, decora e esconde a janela. A única exceção é a [preferência de vídeo de dois jogos](#-compatibilidade), ajustada para que abram em janela.
+A partida continua sendo a do próprio jogo. O SecretSpot não injeta nada no jogo nem mexe nos arquivos dele: ele posiciona, decora e esconde a janela. A única exceção é a [preferência de modo de vídeo](#-compatibilidade) de alguns jogos, trocada para janela antes de abrir.
 
 ## 🎮 Recursos
 
 | | |
 | --- | --- |
 | 🎯 **Biblioteca automática** | Encontra os jogos instalados em todas as suas bibliotecas Steam, inclusive em outros discos. |
+| ➕ **Qualquer jogo** | Adicione Minecraft, jogos de outras lojas ou baixados por fora pelo executável. |
+| 🪄 **Modo janela forçado** | Troca a preferência de vídeo antes de abrir (Unity, Celeste, Minecraft e outros) e tenta Alt+Enter se o jogo insistir na tela cheia. |
 | 🪟 **Quatro modos de janela** | Original, compacta, maximizada ou encaixada no wallpaper, sem bordas. |
 | 🖥️ **Vários monitores** | Escolha a tela do jogo ou deixe no automático, que prefere a tela secundária. |
 | ⌨️ **F1 global** | Recolhe e retoma mesmo com outro aplicativo em foco, sem roubar o foco dele. |
@@ -51,18 +53,37 @@ A partida continua sendo a do próprio jogo. O SecretSpot não injeta nada no jo
 ### Requisitos
 
 - Windows 10 ou 11 (o .NET Framework 4.8 já vem com o sistema)
-- Cliente Steam instalado e conectado
-- Ao menos um jogo instalado pela Steam
+- Cliente Steam instalado, para os jogos da Steam
+- Ao menos um jogo instalado, da Steam ou adicionado pelo executável
 
 ### Em quatro passos
 
 1. **Baixe** o `SecretSpot.exe` na página de [Releases](https://github.com/ViniciusNoetzold/SecretSpot/releases/latest) e abra. Não precisa instalar.
-2. **Escolha um jogo** na biblioteca à esquerda. Se ele não aparecer, clique em **Atualizar** ou indique a pasta em **Pasta da Steam**.
+2. **Escolha um jogo** na biblioteca à esquerda. Se ele não aparecer, clique em **Atualizar**, indique a pasta em **Pasta da Steam** ou use **+ Adicionar jogo**.
 3. **Configure a sessão**: modo da janela, monitor e tamanho na aba **Sessão**; tema e brilho na aba **Wallpaper do jogo**. Use **Prévia do tema** para ver o resultado antes.
-4. **Clique em Jogar.** O SecretSpot pede a abertura à Steam, espera a janela do jogo e aplica tudo. A partir daí, é só usar **F1**.
+4. **Clique em Jogar.** O SecretSpot abre o jogo, espera a janela dele terminar de carregar e aplica tudo. A partir daí, é só usar **F1**.
 
 > [!TIP]
 > Se o jogo já estiver aberto, o SecretSpot reconhece a janela em execução e aplica o perfil a ela.
+
+## ➕ Jogos de fora da Steam
+
+Clique em **+ Adicionar jogo**, abaixo de **Biblioteca**, e preencha:
+
+| Campo | Para que serve |
+| --- | --- |
+| **Nome** | Como o jogo aparece na lista. |
+| **Executável** | O `.exe` que abre o jogo ou o launcher dele. |
+| **Argumentos** | Opcional. Passados ao executável, como `-windowed`. |
+| **Processo da janela** | Opcional. Use quando o launcher abre o jogo em outro programa. |
+| **Título contém** | Opcional. Separa a janela certa quando o processo é compartilhado. |
+
+Sem os campos opcionais, o SecretSpot reconhece qualquer janela aberta por um programa da pasta do executável. Isso cobre a maioria dos jogos baixados por fora.
+
+> [!TIP]
+> **Minecraft:** escolha o executável do launcher, abra o jogo uma vez e clique em **Usar janela aberta…** para selecionar a janela do Minecraft. O SecretSpot preenche `javaw.exe` e `Minecraft` sozinho.
+
+Os jogos adicionados aparecem com a etiqueta **PC**. Clique com o botão direito neles para **Editar** ou **Remover da biblioteca**. Remover não apaga nada do computador.
 
 ## 🪟 Modos de janela
 
@@ -127,7 +148,23 @@ Fechar a janela pelo **X** deixa o SecretSpot na bandeja, com o F1 ainda ativo. 
 
 ## 🧩 Compatibilidade
 
-O SecretSpot funciona com jogos que rodam **em janela** (com ou sem bordas). Ao abrir um jogo, ele espera a janela terminar de carregar, cerca de 8 segundos, antes de aplicar o perfil. Mexer na janela durante o carregamento derruba alguns jogos, como os feitos em XNA (Celeste, por exemplo). Se você apertar **F1** nesse intervalo, o jogo é recolhido assim que o carregamento terminar. Jogos em **tela cheia exclusiva** precisam ser colocados em modo janela nas opções de vídeo do próprio jogo antes de usar um perfil compacto.
+O SecretSpot funciona com jogos que rodam **em janela** (com ou sem bordas). Ao abrir um jogo, ele espera a janela terminar de carregar, cerca de 8 segundos, antes de aplicar o perfil. Mexer na janela durante o carregamento derruba alguns jogos, como os feitos em XNA (Celeste, por exemplo). Se você apertar **F1** nesse intervalo, o jogo é recolhido assim que o carregamento terminar.
+
+Um jogo em **tela cheia exclusiva** não aceita ser movido nem redimensionado de fora. Por isso, nos modos Compacta, Maximizada e Compacta no wallpaper, o SecretSpot age em etapas:
+
+1. **Antes de abrir**, com o jogo fechado, troca a preferência de vídeo para janela, no tamanho do perfil quando o jogo guarda esse valor:
+
+   | Jogo ou engine | O que é ajustado |
+   | --- | --- |
+   | **Jogos Unity** (detectados pela pasta `*_Data`) | Modo e resolução nas preferências do jogo no registro do Windows. |
+   | **Celeste** | `Fullscreen` em `Saves\settings.celeste`. |
+   | **Minecraft** | `fullscreen` em `%APPDATA%\.minecraft\options.txt`. |
+   | **BattleBlock Theater** · **DISTRAINT** | Veja os detalhes abaixo. |
+
+2. **Depois de abrir**, se a janela continuar ocupando o monitor inteiro, envia **Alt+Enter** uma vez, o atalho de tela cheia de muitos jogos (DirectX, Unity, Unreal, GameMaker), e reaplica o perfil.
+3. Se nada disso funcionar, o SecretSpot avisa. Escolha o modo janela nas opções de vídeo do jogo e clique em **Mostrar jogo**.
+
+Para jogos da Steam que aceitam opções de inicialização (como `-windowed`), configure-as em **Steam → Propriedades do jogo → Opções de inicialização**. Para jogos adicionados pelo executável, use o campo **Argumentos**.
 
 <details>
 <summary><b>Suporte especial: BattleBlock Theater e DISTRAINT</b></summary>
@@ -192,11 +229,11 @@ Tudo fica em `%LOCALAPPDATA%\SecretSpot`, só no seu computador.
 
 | Arquivo | Conteúdo |
 | --- | --- |
-| `settings.xml` | Perfis por jogo, jogo selecionado, pasta da Steam e wallpaper personalizado. |
+| `settings.xml` | Perfis por jogo, jogos adicionados pelo executável, jogo selecionado, pasta da Steam e wallpaper personalizado. |
 | `window.xml` · `taskbar.xml` · `floating.xml` | Estados temporários usados para recuperar a janela do jogo após uma interrupção. |
 | `error.log` | Detalhes de erros inesperados. O SecretSpot avisa uma vez e continua aberto. |
 
-O SecretSpot não usa internet, não coleta dados e não pede login: ele conversa apenas com o cliente Steam instalado.
+O SecretSpot não usa internet, não coleta dados e não pede login: ele conversa apenas com o cliente Steam instalado e com os jogos que você abre.
 
 ## 🔧 Compilar a partir do código
 
@@ -222,7 +259,9 @@ O executável portátil, com todas as artes embutidas, sai em `dist\SecretSpot.e
 | `MainForm.cs` | Interface da biblioteca e das configurações. |
 | `SteamCatalog.cs` | Descoberta das bibliotecas e jogos Steam e abertura pela Steam. |
 | `WindowInterop.cs` | Posição, bordas, ordem e visibilidade da janela do jogo. |
-| `GameInput.cs` | Envio de Esc e liberação de teclas ao recolher. |
+| `GameInput.cs` | Envio de Esc e Alt+Enter, e liberação de teclas ao recolher. |
+| `WindowedMode.cs` | Preferência de modo janela antes de abrir (Unity, Celeste, Minecraft e os jogos abaixo). |
+| `CustomGameDialog.cs` | Janela para adicionar e editar jogos de fora da Steam. |
 | `SceneCatalog.cs` · `AmbientComposition.cs` · `SceneOverlay.cs` · `WallpaperSpan.cs` · `DarkMotion.cs` | Temas, recorte das molduras, composição e animação dos wallpapers. |
 | `GameTaskbar.cs` | Botão do jogo na barra de tarefas. |
 | `BattleBlockDisplayMode.cs` · `DistraintDisplayMode.cs` | Preparação do modo janela desses dois jogos. |

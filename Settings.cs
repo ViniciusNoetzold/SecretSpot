@@ -37,6 +37,31 @@ namespace SecretSpot
         public bool HideGameTaskbar { get; set; }
     }
 
+    public sealed class CustomGame
+    {
+        public const uint FirstId = 0xF0000000;
+
+        public uint Id { get; set; }
+        public string Name { get; set; }
+        public string Executable { get; set; }
+        public string Arguments { get; set; }
+        public string ProcessName { get; set; }
+        public string TitleFilter { get; set; }
+
+        internal SteamGame ToGame()
+        {
+            string folder = null;
+            try { folder = string.IsNullOrWhiteSpace(Executable) ? null : Path.GetDirectoryName(Path.GetFullPath(Executable)); }
+            catch (ArgumentException) { }
+            catch (NotSupportedException) { }
+            catch (PathTooLongException) { }
+            return new SteamGame {
+                AppId = Id, Name = Name, InstallDirectory = folder, Executable = Executable, Arguments = Arguments,
+                ProcessName = ProcessName, TitleFilter = TitleFilter
+            };
+        }
+    }
+
     public sealed class Settings
     {
         public const Keys DefaultShortcut = Keys.F1;
@@ -44,10 +69,19 @@ namespace SecretSpot
         public Settings()
         {
             Profiles = new List<GameProfile>();
+            CustomGames = new List<CustomGame>();
             WallpaperDisplays = 1;
         }
 
         public List<GameProfile> Profiles { get; set; }
+        public List<CustomGame> CustomGames { get; set; }
+
+        internal uint NextCustomId()
+        {
+            uint id = CustomGame.FirstId;
+            foreach (CustomGame game in CustomGames) if (game.Id >= id) id = game.Id + 1;
+            return id;
+        }
         public int Version { get; set; }
         public uint SelectedId { get; set; }
         public string SteamRoot { get; set; }
@@ -92,6 +126,14 @@ namespace SecretSpot
         public long StartedUtc { get; set; }
         public uint AppId { get; set; }
         public string InstallDirectory { get; set; }
+        public string ProcessName { get; set; }
+        public string TitleFilter { get; set; }
+
+        internal SteamGame ToGame()
+        {
+            return new SteamGame { AppId = AppId, InstallDirectory = InstallDirectory, Name = "Jogo",
+                ProcessName = ProcessName, TitleFilter = TitleFilter };
+        }
     }
 
     internal sealed class LocalStore

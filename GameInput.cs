@@ -151,6 +151,32 @@ namespace SecretSpot
                 SendInput((uint)batch.Length, batch, Marshal.SizeOf(typeof(Input)));
         }
 
+        // Alt+Enter is the common fullscreen toggle (DXGI, Unity, Unreal, GameMaker and others).
+        // It is only sent while the game itself is in the foreground, so no other window receives it.
+        public static bool SendAltEnter(IntPtr game)
+        {
+            if (game == IntPtr.Zero || GetForegroundWindow() != game) return false;
+            uint process;
+            IntPtr layout = GetKeyboardLayout(GetWindowThreadProcessId(game, out process));
+            Input[] batch = {
+                KeyInput(Keys.Menu, false, layout), KeyInput(Keys.Enter, false, layout),
+                KeyInput(Keys.Enter, true, layout), KeyInput(Keys.Menu, true, layout)
+            };
+            return GetForegroundWindow() == game
+                && SendInput((uint)batch.Length, batch, Marshal.SizeOf(typeof(Input))) == batch.Length;
+        }
+
+        private static Input KeyInput(Keys key, bool release, IntPtr layout)
+        {
+            uint scan = MapVirtualKeyEx((uint)key, VirtualKeyToExtendedScanCode, layout);
+            return new Input {
+                Type = Keyboard,
+                Data = new InputData { Keyboard = new KeyboardInput {
+                    VirtualKey = (ushort)key, ScanCode = (ushort)(scan & 0xFF), Flags = release ? ReleaseKey : 0
+                } }
+            };
+        }
+
         private static bool IsMovementKey(Keys key)
         {
             return (key >= Keys.A && key <= Keys.Z) || (key >= Keys.D0 && key <= Keys.D9)

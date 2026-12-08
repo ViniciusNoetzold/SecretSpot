@@ -61,6 +61,9 @@ namespace SecretSpot
         public event Action<uint> GameSelected = delegate { };
         public event Action RefreshRequested = delegate { };
         public event Action SteamFolderRequested = delegate { };
+        public event Action AddGameRequested = delegate { };
+        public event Action<uint> EditGameRequested = delegate { };
+        public event Action<uint> RemoveGameRequested = delegate { };
         public event Action PrimaryActionRequested = delegate { };
         public event Action WallpaperRequested = delegate { };
         public event Action PreviewWallpaperRequested = delegate { };
@@ -126,6 +129,16 @@ namespace SecretSpot
             games.DisplayMember = "Name";
             games.DrawItem += DrawGame;
             games.SelectedIndexChanged += OnGameSelected;
+            games.ContextMenuStrip = CreateGameMenu();
+            games.MouseDown += (sender, e) => {
+                if (e.Button != MouseButtons.Right) return;
+                int index = games.IndexFromPoint(e.Location);
+                if (index >= 0 && index != games.SelectedIndex) games.SelectedIndex = index;
+            };
+            games.DoubleClick += delegate {
+                SteamGame game = games.SelectedItem as SteamGame;
+                if (game != null && game.IsCustom) EditGameRequested(game.AppId);
+            };
             library.Controls.Add(games, 0, 2);
             library.SetColumnSpan(games, 2);
             libraryView.Controls.Add(library, 0, 1);
@@ -545,18 +558,49 @@ namespace SecretSpot
             refresh.Margin = Padding.Empty;
             refresh.Click += delegate { RefreshRequested(); };
             library.Controls.Add(refresh, 1, 0);
-            LinkLabel steamFolder = new LinkLabel();
-            steamFolder.Text = "Pasta da Steam";
-            steamFolder.AccessibleName = "Escolher pasta da Steam";
-            steamFolder.LinkColor = TextMuted;
-            steamFolder.ActiveLinkColor = Amber;
-            steamFolder.VisitedLinkColor = TextMuted;
-            steamFolder.Dock = DockStyle.Fill;
-            steamFolder.Margin = new Padding(3, 0, 0, 0);
-            steamFolder.LinkClicked += delegate { SteamFolderRequested(); };
-            library.Controls.Add(steamFolder, 0, 1);
-            library.SetColumnSpan(steamFolder, 2);
+            FlowLayoutPanel links = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, WrapContents = false };
+            links.Controls.Add(CreateLink("Pasta da Steam", "Escolher pasta da Steam", delegate { SteamFolderRequested(); }));
+            links.Controls.Add(CreateLink("+ Adicionar jogo", "Adicionar jogo de fora da Steam", delegate { AddGameRequested(); }));
+            library.Controls.Add(links, 0, 1);
+            library.SetColumnSpan(links, 2);
             return library;
+        }
+
+        private static LinkLabel CreateLink(string text, string accessibleName, Action clicked)
+        {
+            LinkLabel link = new LinkLabel();
+            link.Text = text;
+            link.AccessibleName = accessibleName;
+            link.LinkColor = TextMuted;
+            link.ActiveLinkColor = Amber;
+            link.VisitedLinkColor = TextMuted;
+            link.AutoSize = true;
+            link.Margin = new Padding(3, 4, 10, 0);
+            link.LinkClicked += delegate { clicked(); };
+            return link;
+        }
+
+        private ContextMenuStrip CreateGameMenu()
+        {
+            var menu = new ContextMenuStrip();
+            ToolStripItem edit = menu.Items.Add("Editar jogo…", null, delegate {
+                SteamGame game = games.SelectedItem as SteamGame;
+                if (game != null && game.IsCustom) EditGameRequested(game.AppId);
+            });
+            ToolStripItem remove = menu.Items.Add("Remover da biblioteca", null, delegate {
+                SteamGame game = games.SelectedItem as SteamGame;
+                if (game != null && game.IsCustom) RemoveGameRequested(game.AppId);
+            });
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Adicionar jogo…", null, delegate { AddGameRequested(); });
+            menu.Opening += delegate {
+                SteamGame game = games.SelectedItem as SteamGame;
+                bool custom = game != null && game.IsCustom;
+                edit.Visible = custom;
+                remove.Visible = custom;
+                menu.Items[2].Visible = custom;
+            };
+            return menu;
         }
 
         private static Control CreateSettingsView(Control session, Control scenes)
@@ -845,6 +889,21 @@ namespace SecretSpot
             }
             Rectangle text = e.Bounds;
             text.Inflate(-11, 0);
+            SteamGame item = list.Items[e.Index] as SteamGame;
+            if (item != null && item.IsCustom)
+            {
+                // Games added by path carry a small tag so they read apart from the Steam library.
+                using (var small = new Font(list.Font.FontFamily, 7.5F, FontStyle.Bold))
+                {
+                    Size tag = TextRenderer.MeasureText("PC", small);
+                    var badge = new Rectangle(text.Right - tag.Width - 4, e.Bounds.Y + (e.Bounds.Height - tag.Height) / 2,
+                        tag.Width + 4, tag.Height);
+                    using (var border = new Pen(Line)) e.Graphics.DrawRectangle(border, badge);
+                    TextRenderer.DrawText(e.Graphics, "PC", small, badge, TextMuted,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                    text.Width -= badge.Width + 8;
+                }
+            }
             TextRenderer.DrawText(e.Graphics, list.GetItemText(list.Items[e.Index]), list.Font, text,
                 selected ? TextLight : TextMuted, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis
                 | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);

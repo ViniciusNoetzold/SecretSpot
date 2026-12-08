@@ -77,6 +77,7 @@ namespace SecretSpot
         private bool reattaching;
         private bool resourcesDisposed;
         private bool trayHintShown;
+        private bool altEnterSent;
         private string notice;
 
         public DesktopSession(LocalStore store)
@@ -107,6 +108,9 @@ namespace SecretSpot
             form.GameSelected += Select;
             form.RefreshRequested += async delegate { await ScanLibrary(settings.SteamRoot, false); };
             form.SteamFolderRequested += async delegate { await ChooseSteamFolder(); };
+            form.AddGameRequested += AddCustomGame;
+            form.EditGameRequested += EditCustomGame;
+            form.RemoveGameRequested += RemoveCustomGame;
             form.PrimaryActionRequested += PrimaryAction;
             form.TestRequested += Test;
             form.PresetChanged += SetPreset;
@@ -176,7 +180,7 @@ namespace SecretSpot
                     settings.SteamRoot = root;
                     Save();
                 }
-                games = detected;
+                games = WithCustomGames(detected);
                 if (phase == Phase.Idle)
                     game = games.Find(item => item.AppId == settings.SelectedId) ?? (games.Count > 0 ? games[0] : null);
                 else if (game != null)
@@ -191,6 +195,75 @@ namespace SecretSpot
                 scanning = false;
                 if (!exiting && !form.IsDisposed) UpdateStatus();
             }
+        }
+
+        private List<SteamGame> WithCustomGames(IEnumerable<SteamGame> steamGames)
+        {
+            return steamGames.Where(item => !item.IsCustom).Concat(settings.CustomGames.Select(item => item.ToGame()))
+                .OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(item => item.AppId).ToList();
+        }
+
+        private void AddCustomGame()
+        {
+            CustomGame created = CustomGameDialog.Edit(form, null);
+            if (created == null) return;
+            created.Id = settings.NextCustomId();
+            settings.CustomGames.Add(created);
+            Save();
+            RefreshCustomGames(created.Id);
+        }
+
+        private void EditCustomGame(uint id)
+        {
+            CustomGame existing = settings.CustomGames.Find(item => item.Id == id);
+            if (existing == null) return;
+            if (phase != Phase.Idle && game != null && game.AppId == id)
+            {
+                notice = "Encerre a sessão deste jogo antes de editá-lo.";
+                UpdateStatus();
+                return;
+            }
+            CustomGame edited = CustomGameDialog.Edit(form, existing);
+            if (edited == null) return;
+            existing.Name = edited.Name;
+            existing.Executable = edited.Executable;
+            existing.Arguments = edited.Arguments;
+            existing.ProcessName = edited.ProcessName;
+            existing.TitleFilter = edited.TitleFilter;
+            Save();
+            RefreshCustomGames(id);
+        }
+
+        private void RemoveCustomGame(uint id)
+        {
+            CustomGame existing = settings.CustomGames.Find(item => item.Id == id);
+            if (existing == null) return;
+            if (phase != Phase.Idle && game != null && game.AppId == id)
+            {
+                notice = "Encerre a sessão deste jogo antes de removê-lo.";
+                UpdateStatus();
+                return;
+            }
+            if (MessageBox.Show(form, "Remover \"" + existing.Name + "\" da biblioteca do SecretSpot? O jogo não é apagado do computador.",
+                "Remover jogo", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            settings.CustomGames.Remove(existing);
+            settings.Profiles.RemoveAll(item => item.AppId == id);
+            Save();
+            RefreshCustomGames(game != null && game.AppId == id ? 0 : settings.SelectedId);
+        }
+
+        private void RefreshCustomGames(uint select)
+        {
+            games = WithCustomGames(games);
+            if (phase == Phase.Idle)
+            {
+                game = games.Find(item => item.AppId == select) ?? (games.Count > 0 ? games[0] : null);
+                settings.SelectedId = game == null ? 0 : game.AppId;
+                Save();
+            }
+            notice = null;
+            SyncGame();
+            UpdateStatus();
         }
 
         private void Select(uint id)
@@ -270,16 +343,24 @@ namespace SecretSpot
             {
                 bool requestWindowed;
                 if (!PrepareWindowedLaunch(out requestWindowed)) return;
-                try { SteamCatalog.Launch(game.AppId, requestWindowed); }
+                try { SteamCatalog.Launch(game, requestWindowed); }
+                catch (FileNotFoundException)
+                {
+                    notice = "O executável do jogo não foi encontrado. Use Editar jogo para indicar o arquivo.";
+                    UpdateStatus();
+                    return;
+                }
                 catch (Win32Exception)
                 {
-                    notice = "Não foi possível abrir a Steam. Confira se o cliente está instalado.";
+                    notice = game.IsCustom ? "O Windows não conseguiu abrir o executável do jogo."
+                        : "Não foi possível abrir a Steam. Confira se o cliente está instalado.";
                     UpdateStatus();
                     return;
                 }
                 catch (InvalidOperationException)
                 {
-                    notice = "A Steam não iniciou. Abra o cliente e tente novamente.";
+                    notice = game.IsCustom ? "O jogo não iniciou. Confira o executável e os argumentos."
+                        : "A Steam não iniciou. Abra o cliente e tente novamente.";
                     UpdateStatus();
                     return;
                 }
@@ -293,12 +374,7 @@ namespace SecretSpot
             requestWindowed = false;
             if (CurrentProfile().Preset == WindowPreset.Original) return true;
 
-            WindowedLaunchResult mode;
-            if (game.AppId == BattleBlockDisplayMode.AppId)
-                mode = BattleBlockDisplayMode.PrepareForWindowedLaunch();
-            else if (game.AppId == DistraintDisplayMode.AppId)
-                mode = DistraintDisplayMode.PrepareForWindowedLaunch();
-            else return true;
+            WindowedLaunchResult mode = WindowedMode.Prepare(game, LaunchSize(CurrentProfile()));
 
             if (mode == WindowedLaunchResult.GameOpen)
                 notice = "O jogo ainda está aberto. Feche-o e clique em Jogar para que o SecretSpot aplique o modo janela.";
@@ -311,6 +387,21 @@ namespace SecretSpot
             }
             UpdateStatus();
             return false;
+        }
+
+        // The window size the profile asks for, used when the game stores its own window resolution.
+        private Size LaunchSize(GameProfile profile)
+        {
+            Screen target = TargetDisplay(profile);
+            if (profile.Preset == WindowPreset.WorkArea && target != null) return target.WorkingArea.Size;
+            if (profile.Preset == WindowPreset.Scene && profile.Scene != SceneTheme.None && target != null)
+            {
+                SceneArtwork scene = GetScene(profile.Scene);
+                Rectangle opening = SceneArtwork.Project(scene.Aperture, scene.Background.Size, target.Bounds);
+                Rectangle frame = FrameGame(opening, profile);
+                if (frame.Width > 0 && frame.Height > 0) return frame.Size;
+            }
+            return CompactSize(profile.Preset == WindowPreset.Scene ? SceneSize(profile) : profile.CompactSize);
         }
 
         private bool IsConfiguredFullscreen()
@@ -527,7 +618,19 @@ namespace SecretSpot
             else
             {
                 Rectangle bounds = WindowInterop.WindowBounds(window);
-                if (!bounds.IsEmpty && Screen.FromRectangle(bounds).DeviceName != gameScreen.DeviceName)
+                bool fullscreen = !bounds.IsEmpty && bounds == Screen.FromRectangle(bounds).Bounds;
+                if (fullscreen && !altEnterSent && profile.Preset != WindowPreset.Original && GameInput.SendAltEnter(window))
+                {
+                    // A game in fullscreen ignores outside resizing. Ask it to switch to a window, then retry.
+                    altEnterSent = true;
+                    layoutUntil = now.AddSeconds(5);
+                    layoutRetryAt = now.AddMilliseconds(1500);
+                    layoutStableSince = DateTime.MinValue;
+                    return;
+                }
+                if (fullscreen && profile.Preset != WindowPreset.Original)
+                    notice = "O jogo continuou em tela cheia. Escolha o modo janela nas opções de vídeo dele e clique em Mostrar jogo.";
+                else if (!bounds.IsEmpty && Screen.FromRectangle(bounds).DeviceName != gameScreen.DeviceName)
                     notice = "O jogo manteve a janela em outro monitor. Feche-o e reabra pelo SecretSpot.";
                 else notice = stageArtwork == null ? "O jogo manteve as dimensões próprias da janela."
                     : "O wallpaper acompanhou a janela que o jogo abriu.";
@@ -545,6 +648,7 @@ namespace SecretSpot
                 RestoreGameOrder();
                 escapeSentForPause = false;
                 floatingRequested = false;
+                altEnterSent = false;
             }
             window = handle;
             processId = WindowInterop.GetProcessId(handle);
@@ -1187,8 +1291,7 @@ namespace SecretSpot
             WindowRecovery recovery = store.Read<WindowRecovery>(RecoveryFile);
             if (recovery == null) return;
             IntPtr handle = new IntPtr(recovery.Handle);
-            var recovered = new SteamGame { AppId = recovery.AppId, InstallDirectory = recovery.InstallDirectory,
-                Name = "Jogo Steam" };
+            SteamGame recovered = RecoveredGame(recovery);
             if (WindowInterop.GetProcessId(handle) == recovery.ProcessId && recovery.StartedUtc != 0
                 && StartTime(recovery.ProcessId) == recovery.StartedUtc && WindowInterop.IsGameWindow(handle, recovered))
             {
@@ -1230,7 +1333,7 @@ namespace SecretSpot
             if (recovery != null)
             {
                 IntPtr handle = new IntPtr(recovery.Handle);
-                var recovered = new SteamGame { AppId = recovery.AppId, InstallDirectory = recovery.InstallDirectory };
+                SteamGame recovered = RecoveredGame(recovery);
                 bool current = WindowInterop.GetProcessId(handle) == recovery.ProcessId && recovery.StartedUtc != 0 &&
                     StartTime(recovery.ProcessId) == recovery.StartedUtc && WindowInterop.IsGameWindow(handle, recovered);
                 if (current && !WindowInterop.ClearFloatingWithoutActivation(handle))
@@ -1243,10 +1346,16 @@ namespace SecretSpot
             floatedWindow = IntPtr.Zero;
         }
 
+        private SteamGame RecoveredGame(WindowRecovery recovery)
+        {
+            CustomGame custom = settings.CustomGames.Find(item => item.Id == recovery.AppId);
+            return custom != null ? custom.ToGame() : recovery.ToGame();
+        }
+
         private WindowRecovery SnapshotWindow()
         {
             return new WindowRecovery {
-                Handle = window.ToInt64(), AppId = game.AppId, InstallDirectory = game.InstallDirectory,
+                Handle = window.ToInt64(), AppId = game.AppId, InstallDirectory = game.InstallDirectory, ProcessName = game.ProcessName, TitleFilter = game.TitleFilter,
                 ProcessId = processId, StartedUtc = processStarted
             };
         }
@@ -1283,7 +1392,7 @@ namespace SecretSpot
             WindowRecovery recovery = store.Read<WindowRecovery>(TaskbarRecoveryFile);
             if (recovery == null) return;
             IntPtr handle = new IntPtr(recovery.Handle);
-            var recovered = new SteamGame { AppId = recovery.AppId, InstallDirectory = recovery.InstallDirectory };
+            SteamGame recovered = RecoveredGame(recovery);
             bool current = WindowInterop.GetProcessId(handle) == recovery.ProcessId && recovery.StartedUtc != 0 &&
                 StartTime(recovery.ProcessId) == recovery.StartedUtc && WindowInterop.IsGameWindow(handle, recovered);
             if (current && !taskbar.SetVisible(handle, true)) hiddenTaskbarWindow = handle;

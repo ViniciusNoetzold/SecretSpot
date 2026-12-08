@@ -16,6 +16,14 @@ namespace SecretSpot
         public string Name { get; set; }
         public string InstallDirectory { get; set; }
 
+        // Games added by path, outside Steam. Steam App IDs never reach this range.
+        public bool IsCustom { get { return AppId >= CustomGame.FirstId; } }
+        public string Executable { get; set; }
+        public string Arguments { get; set; }
+        // Optional window identity for launchers that start the game elsewhere (Minecraft runs in javaw).
+        public string ProcessName { get; set; }
+        public string TitleFilter { get; set; }
+
         public override string ToString()
         {
             return Name;
@@ -56,6 +64,29 @@ namespace SecretSpot
                 GetDefaultDirectory(Environment.SpecialFolder.ProgramFilesX86),
                 GetDefaultDirectory(Environment.SpecialFolder.ProgramFiles)
             };
+        }
+
+        public static void Launch(SteamGame game, bool requestWindowed = false)
+        {
+            if (game == null) throw new ArgumentNullException("game");
+            if (!game.IsCustom)
+            {
+                Launch(game.AppId, requestWindowed);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(game.Executable) || !File.Exists(game.Executable))
+                throw new FileNotFoundException("O executável do jogo não foi encontrado.", game.Executable);
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = game.Executable,
+                Arguments = game.Arguments ?? string.Empty,
+                WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(game.Executable)),
+                UseShellExecute = true
+            };
+            Process process = Process.Start(startInfo);
+            if (process != null)
+                process.Dispose();
         }
 
         public static void Launch(uint appId, bool requestWindowed = false)

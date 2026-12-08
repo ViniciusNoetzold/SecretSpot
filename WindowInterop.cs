@@ -60,13 +60,14 @@ namespace SecretSpot
 
         public static IntPtr FindGameWindow(SteamGame game)
         {
-            string directory = GetDirectoryPrefix(game);
-            if (directory == null)
+            GameMatcher matcher = GameMatcher.For(game);
+            if (matcher == null)
                 return IntPtr.Zero;
 
             IntPtr foreground = GetForegroundWindow();
             NativeRectangle foregroundArea;
-            if (TryGetCandidateArea(foreground, out foregroundArea) && MatchesProcess(GetProcessId(foreground), directory))
+            if (TryGetCandidateArea(foreground, out foregroundArea) && matcher.MatchesProcess(GetProcessId(foreground))
+                && matcher.MatchesTitle(foreground))
                 return foreground;
 
             IntPtr bestWindow = IntPtr.Zero;
@@ -86,11 +87,11 @@ namespace SecretSpot
                 bool matches;
                 if (!processMatches.TryGetValue(processId, out matches))
                 {
-                    matches = MatchesProcess(processId, directory);
+                    matches = matcher.MatchesProcess(processId);
                     processMatches.Add(processId, matches);
                 }
 
-                if (matches)
+                if (matches && matcher.MatchesTitle(window))
                 {
                     bestArea = size;
                     bestWindow = window;
@@ -104,8 +105,92 @@ namespace SecretSpot
 
         public static bool IsGameWindow(IntPtr window, SteamGame game)
         {
-            string directory = GetDirectoryPrefix(game);
-            return directory != null && IsWindow(window) && MatchesProcess(GetProcessId(window), directory);
+            GameMatcher matcher = GameMatcher.For(game);
+            return matcher != null && IsWindow(window) && matcher.MatchesProcess(GetProcessId(window)) && matcher.MatchesTitle(window);
+        }
+
+        // Visible top-level windows large enough to be a game, in z-order.
+        public static List<IntPtr> ApplicationWindows()
+        {
+            var windows = new List<IntPtr>();
+            EnumWindows(delegate(IntPtr window, IntPtr unused)
+            {
+                NativeRectangle area;
+                if (TryGetCandidateArea(window, out area)) windows.Add(window);
+                return true;
+            }, IntPtr.Zero);
+            return windows;
+        }
+
+        public static string ProcessImage(uint processId)
+        {
+            return processId == 0 ? null : GetProcessImage(processId);
+        }
+
+        public static bool IsGameRunning(SteamGame game)
+        {
+            GameMatcher matcher = GameMatcher.For(game);
+            if (matcher == null) return false;
+            System.Diagnostics.Process[] processes = System.Diagnostics.Process.GetProcesses();
+            try
+            {
+                foreach (System.Diagnostics.Process process in processes)
+                    if (matcher.MatchesProcess((uint)process.Id)) return true;
+                return false;
+            }
+            finally
+            {
+                foreach (System.Diagnostics.Process process in processes) process.Dispose();
+            }
+        }
+
+        public static string WindowTitle(IntPtr window)
+        {
+            int length = GetWindowTextLength(window);
+            if (length <= 0) return string.Empty;
+            var title = new StringBuilder(length + 1);
+            GetWindowText(window, title, title.Capacity);
+            return title.ToString();
+        }
+
+        private sealed class GameMatcher
+        {
+            private string directory;
+            private string process;
+            private string title;
+
+            internal static GameMatcher For(SteamGame game)
+            {
+                if (game == null) return null;
+                var matcher = new GameMatcher {
+                    directory = GetDirectoryPrefix(game),
+                    process = NormalizeProcess(game.ProcessName),
+                    title = string.IsNullOrWhiteSpace(game.TitleFilter) ? null : game.TitleFilter.Trim()
+                };
+                return matcher.directory == null && matcher.process == null ? null : matcher;
+            }
+
+            internal bool MatchesProcess(uint processId)
+            {
+                if (process == null) return WindowInterop.MatchesProcess(processId, directory);
+                if (processId == 0 || processId == GetCurrentProcessId()) return false;
+                string image = GetProcessImage(processId);
+                return image != null && string.Equals(Path.GetFileNameWithoutExtension(image), process, StringComparison.OrdinalIgnoreCase);
+            }
+
+            internal bool MatchesTitle(IntPtr window)
+            {
+                return title == null || WindowTitle(window).IndexOf(title, StringComparison.CurrentCultureIgnoreCase) >= 0;
+            }
+
+            private static string NormalizeProcess(string name)
+            {
+                if (string.IsNullOrWhiteSpace(name)) return null;
+                name = name.Trim();
+                try { name = Path.GetFileName(name); }
+                catch (ArgumentException) { return null; }
+                return name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name.Substring(0, name.Length - 4) : name;
+            }
         }
 
         public static uint GetProcessId(IntPtr window)
@@ -742,6 +827,12 @@ namespace SecretSpot
 
         [DllImport("user32.dll")]
         private static extern IntPtr GetShellWindow();
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowTextW", CharSet = CharSet.Unicode)]
+        private static extern int GetWindowText(IntPtr window, StringBuilder buffer, int capacity);
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowTextLengthW")]
+        private static extern int GetWindowTextLength(IntPtr window);
 
         [DllImport("user32.dll", EntryPoint = "GetClassNameW", CharSet = CharSet.Unicode)]
         private static extern int GetClassName(IntPtr window, StringBuilder buffer, int capacity);
