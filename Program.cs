@@ -1,7 +1,16 @@
 using System;
 using System.IO;
+using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
+
+[assembly: AssemblyTitle("SecretSpot")]
+[assembly: AssemblyProduct("SecretSpot")]
+[assembly: AssemblyDescription("Gerenciador de janelas para jogos no Windows")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 ViniciusNoetzold")]
+[assembly: AssemblyVersion("0.9.0.0")]
+[assembly: AssemblyFileVersion("0.9.0.0")]
+[assembly: AssemblyInformationalVersion("0.9.0")]
 
 namespace SecretSpot
 {
