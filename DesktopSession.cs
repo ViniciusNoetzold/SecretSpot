@@ -464,8 +464,17 @@ namespace SecretSpot
             }
         }
 
+        // BattleBlock Theater restores its window frame whenever it is removed, so it is clipped instead.
+        private bool KeepsOwnFrame()
+        {
+            return game != null && !game.IsCustom && game.AppId == BattleBlockDisplayMode.AppId;
+        }
+
         private static string SceneSize(GameProfile profile)
         {
+            // Scenes with a screen to fill (window, TV, monitor) always fill it, whatever size was chosen.
+            if (profile.Scene == SceneTheme.Window || profile.Scene == SceneTheme.Bedroom
+                || profile.Scene == SceneTheme.Forest || profile.Scene == SceneTheme.Retro) return "Fit";
             if (!string.IsNullOrEmpty(profile.CompactSize)) return profile.CompactSize;
             return SceneArtwork.IsAmbientTheme(profile.Scene) ? "640x360" : "Fit";
         }
@@ -572,13 +581,17 @@ namespace SecretSpot
 
         private void ApplyLayout(GameProfile profile)
         {
-            if (profile.Preset == WindowPreset.Scene && stageArtwork != null)
+            if (profile.Preset == WindowPreset.Scene && stageArtwork != null && KeepsOwnFrame())
+                WindowInterop.ApplyClippedPlacement(window, sceneGameBounds);
+            else if (profile.Preset == WindowPreset.Scene && stageArtwork != null)
                 WindowInterop.ApplyScenePlacement(window, sceneGameBounds);
             else WindowInterop.ApplyPreset(window, NativePreset(profile), gameScreen.WorkingArea, CompactSize(profile));
         }
 
         private bool LayoutMatches(GameProfile profile)
         {
+            if (profile.Preset == WindowPreset.Scene && stageArtwork != null && KeepsOwnFrame())
+                return WindowInterop.HasClippedPlacement(window, sceneGameBounds);
             return profile.Preset == WindowPreset.Scene && stageArtwork != null
                 ? WindowInterop.HasScenePlacement(window, sceneGameBounds)
                 : WindowInterop.HasExpectedPlacement(window, NativePreset(profile), gameScreen.WorkingArea, CompactSize(profile));
@@ -716,7 +729,8 @@ namespace SecretSpot
             }
 
             GameProfile profile = CurrentProfile();
-            Rectangle bounds = WindowInterop.WindowBounds(window);
+            Rectangle bounds = KeepsOwnFrame() && WindowInterop.HasClippedPlacement(window, sceneGameBounds)
+                ? sceneGameBounds : WindowInterop.WindowBounds(window);
             if (bounds.IsEmpty)
             {
                 overlay.Hide();

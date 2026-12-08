@@ -421,6 +421,54 @@ namespace SecretSpot
                 && AlmostEqual(bounds.ToDrawingRectangle(), FitIn(workArea, compactSize));
         }
 
+        // For games that put their frame back whenever it is removed: keep the frame, place the client
+        // area on the exact bounds and clip the window to it, so only the game picture shows.
+        public static bool ApplyClippedPlacement(IntPtr window, Rectangle exactBounds)
+        {
+            if (!IsWindow(window) || IsRecessed(window) || IsHungAppWindow(window)
+                || exactBounds.Width <= 0 || exactBounds.Height <= 0)
+                return false;
+            var frame = new NativeRectangle { Left = 0, Top = 0, Right = exactBounds.Width, Bottom = exactBounds.Height };
+            if (!AdjustWindowRectEx(ref frame, GetWindowLong(window, WindowStyle), false, GetWindowLong(window, ExtendedWindowStyle)))
+                return false;
+            if (!HasClippedPlacement(window, exactBounds) && !SetWindowPos(window, IntPtr.Zero, exactBounds.X + frame.Left, exactBounds.Y + frame.Top,
+                frame.Right - frame.Left, frame.Bottom - frame.Top, NoZOrder | NoActivate | AsyncWindowPosition))
+                return false;
+            IntPtr region = CreateRectRgn(-frame.Left, -frame.Top, -frame.Left + exactBounds.Width, -frame.Top + exactBounds.Height);
+            if (region == IntPtr.Zero) return false;
+            if (SetWindowRgn(window, region, true) == 0)
+            {
+                DeleteObject(region);
+                return false;
+            }
+            ClippedWindows.Add(window);
+            return true;
+        }
+
+        public static bool HasClippedPlacement(IntPtr window, Rectangle exactBounds)
+        {
+            return IsWindow(window) && !IsRecessed(window) && ClientBoundsOnScreen(window) == exactBounds;
+        }
+
+        public static void ClearClip(IntPtr window)
+        {
+            if (ClippedWindows.Remove(window) && IsWindow(window)) SetWindowRgn(window, IntPtr.Zero, true);
+        }
+
+        private static readonly HashSet<IntPtr> ClippedWindows = new HashSet<IntPtr>();
+
+        [DllImport("user32.dll")]
+        private static extern bool AdjustWindowRectEx(ref NativeRectangle rect, int style, bool menu, int extendedStyle);
+
+        [DllImport("user32.dll")]
+        private static extern int SetWindowRgn(IntPtr window, IntPtr region, bool redraw);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteObject(IntPtr handle);
+
         public static bool HasScenePlacement(IntPtr window, Rectangle exactBounds)
         {
             NativeRectangle bounds;
@@ -437,6 +485,7 @@ namespace SecretSpot
 
         public static void RestoreWindowStyle(IntPtr window)
         {
+            ClearClip(window);
             RestoreSceneStyle(window);
         }
 
