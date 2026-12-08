@@ -39,7 +39,13 @@ namespace SecretSpot
         private List<SteamGame> games = new List<SteamGame>();
         private SteamGame game;
         private IntPtr window;
+        private static readonly TimeSpan CandidateStableTime = TimeSpan.FromMilliseconds(1500);
+        private static readonly TimeSpan CandidateLoadTime = TimeSpan.FromSeconds(8);
+        private static readonly TimeSpan RunningGameAge = TimeSpan.FromSeconds(30);
         private IntPtr candidate;
+        private DateTime candidateSeen;
+        private DateTime candidateStableSince;
+        private Rectangle candidateBounds;
         private uint processId;
         private long processStarted;
         private Phase phase;
@@ -258,7 +264,8 @@ namespace SecretSpot
             if (game == null) return;
             notice = null;
             reattaching = false;
-            candidate = WindowInterop.FindGameWindow(game);
+            recessOnAttach = false;
+            TrackCandidate(WindowInterop.FindGameWindow(game));
             if (candidate == IntPtr.Zero)
             {
                 bool requestWindowed;
@@ -319,6 +326,8 @@ namespace SecretSpot
             if (recessOnAttach)
             {
                 recessOnAttach = false;
+                // The profile layout is applied when the player brings the game back.
+                layoutDirty = true;
                 RequestRecess();
                 return;
             }
@@ -724,14 +733,18 @@ namespace SecretSpot
                 return;
             }
             if (game == null || (phase != Phase.Idle && phase != Phase.Launching && phase != Phase.Playing)) return;
-            IntPtr found = WindowInterop.FindGameWindow(game);
-            if (found == IntPtr.Zero)
+            if (phase == Phase.Launching)
             {
-                if (phase != Phase.Idle) recessOnAttach = !recessOnAttach;
+                // Hiding a window that is still loading can break its renderer. Recess right after it settles.
+                recessOnAttach = !recessOnAttach;
+                UpdateStatus();
                 return;
             }
+            IntPtr found = WindowInterop.FindGameWindow(game);
+            if (found == IntPtr.Zero) return;
             TrackWindow(found);
             SetPhase(Phase.Playing);
+            layoutDirty = true;
             RequestRecess();
         }
 
@@ -740,7 +753,12 @@ namespace SecretSpot
             if (phase == Phase.Launching)
             {
                 IntPtr found = WindowInterop.FindGameWindow(game);
-                if (found != IntPtr.Zero && found == candidate) Attach(found);
+                if (found != IntPtr.Zero && found == candidate)
+                {
+                    // Resizing or restyling a window while the game builds its renderer can crash it
+                    // (XNA titles such as Celeste reset the graphics device mid-load). Wait until it settles.
+                    if (CandidateSettled(found) || DateTime.UtcNow >= deadline) Attach(found);
+                }
                 else if (DateTime.UtcNow >= deadline)
                 {
                     string failure = reattaching ? "A janela do jogo foi fechada. Você pode iniciar outra sessão."
@@ -749,7 +767,7 @@ namespace SecretSpot
                     notice = failure;
                     UpdateStatus();
                 }
-                else candidate = found;
+                else if (found != candidate) TrackCandidate(found);
                 return;
             }
 
@@ -764,7 +782,7 @@ namespace SecretSpot
                     layoutUntil = DateTime.MinValue;
                     reattaching = true;
                     candidate = IntPtr.Zero;
-                    deadline = DateTime.UtcNow.AddSeconds(8);
+                    deadline = DateTime.UtcNow.AddSeconds(15);
                     SetPhase(Phase.Launching);
                     return;
                 }
@@ -836,6 +854,33 @@ namespace SecretSpot
             }
         }
 
+        private void TrackCandidate(IntPtr found)
+        {
+            DateTime now = DateTime.UtcNow;
+            candidate = found;
+            candidateSeen = now;
+            candidateStableSince = now;
+            candidateBounds = found == IntPtr.Zero ? Rectangle.Empty : WindowInterop.WindowBounds(found);
+            UpdateStatus();
+        }
+
+        private bool CandidateSettled(IntPtr found)
+        {
+            DateTime now = DateTime.UtcNow;
+            Rectangle bounds = WindowInterop.WindowBounds(found);
+            if (bounds != candidateBounds)
+            {
+                candidateBounds = bounds;
+                candidateStableSince = now;
+            }
+            if (now - candidateStableSince < CandidateStableTime) return false;
+            if (now - candidateSeen >= CandidateLoadTime) return true;
+
+            // A game that has been running for a while is past its startup load.
+            long started = StartTime(WindowInterop.GetProcessId(found));
+            return started != 0 && now - new DateTime(started, DateTimeKind.Utc) >= RunningGameAge;
+        }
+
         private void ReapplyAfterRestore()
         {
             // Profile or display changes made while the game was recessed still need their layout.
@@ -892,7 +937,9 @@ namespace SecretSpot
             bool enabled = false;
             if (phase == Phase.Launching)
             {
-                status = "Aguardando a janela do jogo…";
+                status = candidate == IntPtr.Zero ? "Aguardando a janela do jogo…"
+                    : "O jogo está carregando. O perfil será aplicado em instantes…";
+                if (recessOnAttach) status += " F1 recolhe o jogo assim que ele terminar de carregar.";
                 action = "Cancelar espera";
                 enabled = true;
             }

@@ -127,7 +127,7 @@ Fechar a janela pelo **X** deixa o SecretSpot na bandeja, com o F1 ainda ativo. 
 
 ## 🧩 Compatibilidade
 
-O SecretSpot funciona com jogos que rodam **em janela** (com ou sem bordas). Jogos em **tela cheia exclusiva** precisam ser colocados em modo janela nas opções de vídeo do próprio jogo antes de usar um perfil compacto.
+O SecretSpot funciona com jogos que rodam **em janela** (com ou sem bordas). Ao abrir um jogo, ele espera a janela terminar de carregar, cerca de 8 segundos, antes de aplicar o perfil. Mexer na janela durante o carregamento derruba alguns jogos, como os feitos em XNA (Celeste, por exemplo). Se você apertar **F1** nesse intervalo, o jogo é recolhido assim que o carregamento terminar. Jogos em **tela cheia exclusiva** precisam ser colocados em modo janela nas opções de vídeo do próprio jogo antes de usar um perfil compacto.
 
 <details>
 <summary><b>Suporte especial: BattleBlock Theater e DISTRAINT</b></summary>
