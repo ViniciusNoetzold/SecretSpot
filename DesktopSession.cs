@@ -34,6 +34,8 @@ namespace SecretSpot
         private readonly WallpaperSpan span = new WallpaperSpan();
         private readonly SceneOverlay overlay = new SceneOverlay();
         private readonly GameTaskbar taskbar = new GameTaskbar();
+        private readonly CatInput catInput = new CatInput();
+        private readonly CatOverlay cat;
         private readonly Dictionary<SceneTheme, SceneArtwork> scenes = new Dictionary<SceneTheme, SceneArtwork>();
         private readonly GameProfile previewProfile = new GameProfile { Preset = WindowPreset.Scene };
         private List<SteamGame> games = new List<SteamGame>();
@@ -87,6 +89,7 @@ namespace SecretSpot
             settings = saved ?? new Settings();
             if (settings.Upgrade() && saved != null) Save();
             settings.WallpaperDisplays = Math.Max(1, Math.Min(3, settings.WallpaperDisplays));
+            cat = new CatOverlay(catInput);
             form = new MainForm();
             MainForm = form;
             icon = DrawIcon();
@@ -126,6 +129,10 @@ namespace SecretSpot
             form.PreviewWallpaperRequested += delegate { OpenWallpaper(Screen.FromControl(form)); };
             form.WallpaperDisplaysChanged += value => { settings.WallpaperDisplays = value; Save(); };
             form.CoverDismissed += ShowLibrary;
+            form.CatEnabledChanged += value => { settings.CatEnabled = value; Save(); SyncCat(); };
+            form.CatPlacementChanged += value => { settings.CatPlacement = value; Save(); SyncCat(); };
+            form.CatSizeChanged += value => { settings.CatSize = value; Save(); SyncCat(); };
+            form.CatPreviewRequested += PreviewCat;
             form.ShortcutPressed += id => { if (id == ShortcutId) OnShortcut(); };
             form.HandleCreated += delegate {
                 shortcut = Keys.None;
@@ -1044,7 +1051,33 @@ namespace SecretSpot
                 timer.Start();
                 if (previous == Phase.Idle) ActivateShortcut();
             }
+            SyncCat();
             UpdateStatus();
+        }
+
+        // The cat is on screen only while the game is: any other phase (F1, hiding, restoring,
+        // loading, closed) takes it away at once.
+        private void SyncCat()
+        {
+            if (settings.CatEnabled && phase == Phase.Playing && window != IntPtr.Zero && processId != 0)
+                cat.Follow(window, CatArea, () => overlay.VisibleWindow, settings.CatPlacement, settings.CatSize);
+            else cat.Stop();
+        }
+
+        // The picture of the game on screen: the client area, or the clipped frame for BattleBlock.
+        private Rectangle CatArea()
+        {
+            if (KeepsOwnFrame() && !sceneGameBounds.IsEmpty && WindowInterop.HasClippedPlacement(window, sceneGameBounds))
+                return sceneGameBounds;
+            Rectangle bounds = WindowInterop.WindowBounds(window);
+            Rectangle client = Rectangle.Intersect(bounds, WindowInterop.ClientBoundsOnScreen(window));
+            return client.Width > 0 && client.Height > 0 ? client : bounds;
+        }
+
+        private void PreviewCat()
+        {
+            using (var preview = new CatPreview(catInput))
+                preview.ShowDialog(form);
         }
 
         private void UpdateStatus()
@@ -1232,6 +1265,7 @@ namespace SecretSpot
         private void UpdatePreferences()
         {
             form.SetPreferences(settings.WallpaperPath, settings.WallpaperDisplays);
+            form.SetCatOptions(settings.CatEnabled, settings.CatPlacement, settings.CatSize);
         }
 
         private void OpenWallpaper(Screen anchor)
@@ -1488,6 +1522,8 @@ namespace SecretSpot
                 tray.ContextMenuStrip.Dispose();
                 tray.Dispose();
                 span.Dispose();
+                cat.Dispose();
+                catInput.Dispose();
                 overlay.Dispose();
                 taskbar.Dispose();
                 if (ambientScene != null) ambientScene.Dispose();

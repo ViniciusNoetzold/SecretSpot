@@ -71,6 +71,7 @@ namespace SecretSpot
             Profiles = new List<GameProfile>();
             CustomGames = new List<CustomGame>();
             WallpaperDisplays = 1;
+            CatSize = CatSize.Medium;
         }
 
         public List<GameProfile> Profiles { get; set; }
@@ -87,6 +88,10 @@ namespace SecretSpot
         public string SteamRoot { get; set; }
         public string WallpaperPath { get; set; }
         public int WallpaperDisplays { get; set; }
+        // The corner cat is the same in every game, so it lives with the global preferences.
+        public bool CatEnabled { get; set; }
+        public CatPlacement CatPlacement { get; set; }
+        public CatSize CatSize { get; set; }
 
         internal bool Upgrade()
         {

@@ -27,6 +27,9 @@ namespace SecretSpot
         private static readonly WindowPreset[] Presets = { WindowPreset.Original, WindowPreset.Compact,
             WindowPreset.WorkArea, WindowPreset.Scene };
         private static readonly GamePauseMode[] PauseModes = { GamePauseMode.Escape, GamePauseMode.FocusLoss, GamePauseMode.None };
+        private static readonly CatPlacement[] CatPlacements = { CatPlacement.BottomRight, CatPlacement.BottomLeft,
+            CatPlacement.TopRight, CatPlacement.TopLeft, CatPlacement.BesideRight, CatPlacement.BesideLeft };
+        private static readonly CatSize[] CatSizes = { CatSize.Small, CatSize.Medium, CatSize.Large };
         private static readonly SceneTheme[] Scenes = { SceneTheme.BlueLake, SceneTheme.GreenValley, SceneTheme.Motion,
             SceneTheme.Custom, SceneTheme.None, SceneTheme.Window, SceneTheme.Bedroom, SceneTheme.Forest, SceneTheme.Retro };
         private const string WallpaperHint = "F1 recolhe e retoma o jogo. O tema aparece atrás da janela durante a partida.";
@@ -52,6 +55,9 @@ namespace SecretSpot
         private readonly Button sceneImage;
         private readonly Button scenePreview;
         private readonly Button backFromCover;
+        private readonly CheckBox showCat;
+        private readonly ComboBox catPlacement;
+        private readonly ComboBox catSize;
         private Image artwork;
         private string artworkPath;
         private string configuredCompactSize;
@@ -80,6 +86,10 @@ namespace SecretSpot
         public event Action<bool> GameTaskbarVisibilityChanged = delegate { };
         public event Action TestRequested = delegate { };
         public event Action<int> ShortcutPressed = delegate { };
+        public event Action<bool> CatEnabledChanged = delegate { };
+        public event Action<CatPlacement> CatPlacementChanged = delegate { };
+        public event Action<CatSize> CatSizeChanged = delegate { };
+        public event Action CatPreviewRequested = delegate { };
 
         public MainForm()
         {
@@ -322,7 +332,45 @@ namespace SecretSpot
             sceneHint.Dock = DockStyle.Fill;
             sceneHint.Margin = new Padding(12, 3, 0, 3);
             scenes.Controls.Add(sceneHint, 1, 4);
-            details.Controls.Add(CreateSettingsView(settings, scenes), 0, 1);
+
+            TableLayoutPanel cat = CreateCatPanel();
+            showCat = CreateCheckBox("Mostrar o gato no canto durante o jogo",
+                delegate(bool value) { CatEnabledChanged(value); });
+            showCat.AccessibleDescription = "Um gato toca teclado e mouse junto com você e some junto com o jogo no F1.";
+            cat.Controls.Add(showCat, 0, 0);
+            cat.SetColumnSpan(showCat, 3);
+            catPlacement = CreateChoice("Dentro · canto inferior direito", "Dentro · canto inferior esquerdo",
+                "Dentro · canto superior direito", "Dentro · canto superior esquerdo",
+                "Ao lado do jogo · direita", "Ao lado do jogo · esquerda");
+            catPlacement.AccessibleDescription = "Ao lado do jogo usa o espaço livre do monitor e volta para dentro quando não cabe.";
+            catPlacement.SelectedIndexChanged += delegate
+            {
+                if (!applyingSettings && catPlacement.SelectedIndex >= 0)
+                    CatPlacementChanged(CatPlacements[catPlacement.SelectedIndex]);
+            };
+            PlaceSetting(cat, "Posição", catPlacement, 0, 1, 1);
+            catSize = CreateChoice("Pequeno", "Médio", "Grande");
+            catSize.AccessibleDescription = "O tamanho acompanha o tamanho da janela do jogo.";
+            catSize.SelectedIndexChanged += delegate
+            {
+                if (!applyingSettings && catSize.SelectedIndex >= 0)
+                    CatSizeChanged(CatSizes[catSize.SelectedIndex]);
+            };
+            PlaceSetting(cat, "Tamanho", catSize, 1, 1, 1);
+            Button catPreview = CreateButton("Prévia do gato", false);
+            catPreview.AccessibleDescription = "Abre uma janela para testar o gato com o teclado e o mouse.";
+            catPreview.Anchor = AnchorStyles.Left | AnchorStyles.Top;
+            catPreview.Size = new Size(148, 34);
+            catPreview.Margin = new Padding(0, 8, 0, 3);
+            catPreview.Click += delegate { CatPreviewRequested(); };
+            cat.Controls.Add(catPreview, 0, 3);
+            Label catHint = CreateLabel("Toca WASD, Espaço, Shift, Ctrl, números e o mouse só com o jogo em foco. "
+                + "Some junto com o jogo no F1. Vale para todos os jogos.", 9F, TextMuted);
+            catHint.Dock = DockStyle.Fill;
+            catHint.Margin = new Padding(12, 6, 0, 3);
+            cat.Controls.Add(catHint, 1, 3);
+            cat.SetColumnSpan(catHint, 2);
+            details.Controls.Add(CreateSettingsView(settings, scenes, cat), 0, 1);
 
             cover = new WallpaperPanel(false);
             cover.Dock = DockStyle.Fill;
@@ -421,6 +469,19 @@ namespace SecretSpot
             bool wasApplying = applyingSettings;
             applyingSettings = true;
             try { hideGameTaskbar.Checked = hidden; }
+            finally { applyingSettings = wasApplying; }
+        }
+
+        public void SetCatOptions(bool enabled, CatPlacement placement, CatSize size)
+        {
+            bool wasApplying = applyingSettings;
+            applyingSettings = true;
+            try
+            {
+                showCat.Checked = enabled;
+                catPlacement.SelectedIndex = Math.Max(0, Array.IndexOf(CatPlacements, placement));
+                catSize.SelectedIndex = Math.Max(0, Array.IndexOf(CatSizes, size));
+            }
             finally { applyingSettings = wasApplying; }
         }
 
@@ -603,7 +664,7 @@ namespace SecretSpot
             return menu;
         }
 
-        private static Control CreateSettingsView(Control session, Control scenes)
+        private static Control CreateSettingsView(Control session, Control scenes, Control cat)
         {
             TableLayoutPanel view = new TableLayoutPanel();
             view.BackColor = Surface;
@@ -622,32 +683,30 @@ namespace SecretSpot
             tabs.Margin = Padding.Empty;
             tabs.WrapContents = false;
             RadioButton sessionTab = CreateSettingsTab("Sessão", 75);
-            RadioButton sceneTab = CreateSettingsTab("Wallpaper do jogo", 148);
-            tabs.Controls.Add(sessionTab);
-            tabs.Controls.Add(sceneTab);
-            view.Controls.Add(tabs, 0, 0);
-
+            RadioButton[] tabButtons = { sessionTab, CreateSettingsTab("Wallpaper do jogo", 148), CreateSettingsTab("Gato no canto", 118) };
+            Control[] sections = { session, scenes, cat };
             Panel pages = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
-            pages.Controls.Add(scenes);
-            pages.Controls.Add(session);
-            view.Controls.Add(pages, 0, 1);
-            sceneTab.CheckedChanged += delegate
+            for (int index = 0; index < tabButtons.Length; index++)
             {
-                bool isScene = sceneTab.Checked;
-                session.Visible = !isScene;
-                scenes.Visible = isScene;
-                if (isScene)
-                    scenes.BringToFront();
-                else
-                    session.BringToFront();
+                tabs.Controls.Add(tabButtons[index]);
+                pages.Controls.Add(sections[index]);
+            }
+            view.Controls.Add(tabs, 0, 0);
+            view.Controls.Add(pages, 0, 1);
 
-                sceneTab.ForeColor = isScene ? Amber : TextMuted;
-                sessionTab.ForeColor = isScene ? TextMuted : Amber;
+            EventHandler showSelected = delegate
+            {
+                for (int index = 0; index < tabButtons.Length; index++)
+                {
+                    bool selected = tabButtons[index].Checked;
+                    sections[index].Visible = selected;
+                    if (selected) sections[index].BringToFront();
+                    tabButtons[index].ForeColor = selected ? Amber : TextMuted;
+                }
             };
+            foreach (RadioButton tab in tabButtons) tab.CheckedChanged += showSelected;
             sessionTab.Checked = true;
-            sessionTab.ForeColor = Amber;
-            scenes.Hide();
-            session.BringToFront();
+            showSelected(sessionTab, EventArgs.Empty);
             return view;
         }
 
@@ -688,6 +747,24 @@ namespace SecretSpot
             settings.RowStyles.Add(new RowStyle(SizeType.Absolute, 21F));
             settings.RowStyles.Add(new RowStyle(SizeType.Absolute, 39F));
             return settings;
+        }
+
+        private static TableLayoutPanel CreateCatPanel()
+        {
+            TableLayoutPanel cat = new TableLayoutPanel();
+            cat.BackColor = Surface;
+            cat.Dock = DockStyle.Fill;
+            cat.Margin = Padding.Empty;
+            cat.ColumnCount = 3;
+            cat.RowCount = 4;
+            cat.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
+            cat.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28F));
+            cat.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30F));
+            cat.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
+            cat.RowStyles.Add(new RowStyle(SizeType.Absolute, 21F));
+            cat.RowStyles.Add(new RowStyle(SizeType.Absolute, 33F));
+            cat.RowStyles.Add(new RowStyle(SizeType.Absolute, 58F));
+            return cat;
         }
 
         private static TableLayoutPanel CreateScenePanel()

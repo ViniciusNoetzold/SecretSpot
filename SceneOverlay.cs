@@ -77,6 +77,12 @@ namespace SecretSpot
             return false;
         }
 
+        // The overlay window while it is on screen, so the corner cat can stack right above it.
+        public IntPtr VisibleWindow
+        {
+            get { return window != null && IsWindowVisible(window.Handle) ? window.Handle : IntPtr.Zero; }
+        }
+
         public void Hide()
         {
             if (window != null && IsWindowVisible(window.Handle))

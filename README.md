@@ -13,6 +13,7 @@
 [**⬇️ Baixar**](https://github.com/ViniciusNoetzold/SecretSpot/releases/latest) ·
 [Como usar](#-começando) ·
 [Wallpapers](#-wallpapers) ·
+[Gato no canto](#-gato-no-canto) ·
 [Dúvidas](#-solução-de-problemas)
 
 <img src="Scenes/Previa-Floresta.png" alt="Jogo encaixado na moldura do tema Floresta" width="860">
@@ -46,6 +47,7 @@ A partida continua sendo a do próprio jogo. O SecretSpot não injeta nada no jo
 | 🔅 **Brilho ajustável** | Escurece a área do jogo de 0 a 100% para combinar com o tema. |
 | 🙈 **Barra de tarefas discreta** | Oculta, se você quiser, o botão do jogo na barra durante a partida. |
 | 🧩 **Perfil por jogo** | Cada título guarda as próprias preferências. |
+| 🐱 **Gato no canto** | Um gatinho toca teclado e mouse junto com você num canto do jogo e some com ele no F1. |
 | 🛟 **Recuperação segura** | Se o SecretSpot fechar inesperadamente, ele devolve a janela do jogo ao reabrir. |
 
 ## 🚀 Começando
@@ -146,6 +148,24 @@ Os jogos adicionados aparecem com a etiqueta **PC**. Clique com o botão direito
 
 Fechar a janela pelo **X** deixa o SecretSpot na bandeja, com o F1 ainda ativo. Pelo ícone da bandeja você pode **Abrir biblioteca**, **Recolher jogo**, **Retomar jogo** ou **Sair do SecretSpot**, que devolve a janela do jogo ao estado normal antes de encerrar.
 
+## 🐱 Gato no canto
+
+<div align="center">
+<img src="Scenes/Previa-Gato.gif" alt="Gato batendo nas teclas e usando o mouse" width="480">
+</div>
+
+Um gatinho no estilo do meme dos bongôs fica num canto do jogo com um mouse e um teclado RGB virado para ele. Cada tecla de jogo que você aperta, ele bate com a pata no lugar dela; cada clique aparece no mouse dele.
+
+- **Ative** na aba **Gato no canto**, em **Mostrar o gato no canto durante o jogo**. A opção vale para todos os jogos.
+- **Some junto com o jogo**: o F1 leva o gato embora com a janela e o traz de volta com ela. Ele também sai quando o jogo minimiza ou fecha.
+- **Teclas que ele toca**: W A S D, Espaço, Shift, Ctrl, Alt, Tab, Caps, Esc, os números de 1 a 0, Q E R T, F G e Z X C V B. As outras teclas ficam só de enfeite.
+- **Mouse de verdade**: com o cursor visível, o mouse do gato fica no mesmo ponto do cursor dentro do jogo. Em jogos em 3D, que escondem o cursor, ele segue o movimento da sua mão e volta ao centro.
+- **Só com o jogo em foco**: enquanto você digita em outro programa, o gato descansa com a pata levantada.
+- **Posição**: quatro cantos dentro do jogo ou ao lado dele, no espaço livre do monitor (se não couber, ele volta para dentro). **Tamanho**: pequeno, médio ou grande, proporcional à janela.
+- **Prévia do gato** abre uma janela para testar teclado e mouse antes de jogar. **Esc** fecha.
+
+O gato não recebe cliques: tudo passa direto para o jogo. Ele lê teclado e mouse pela Raw Input do Windows, o mesmo canal que os jogos usam, só enquanto está na tela. Nada é gravado, bloqueado ou injetado.
+
 ## 🧩 Compatibilidade
 
 O SecretSpot funciona com jogos que rodam **em janela** (com ou sem bordas). Ao abrir um jogo, ele espera a janela terminar de carregar, cerca de 8 segundos, antes de aplicar o perfil. Mexer na janela durante o carregamento derruba alguns jogos, como os feitos em XNA (Celeste, por exemplo). Se você apertar **F1** nesse intervalo, o jogo é recolhido assim que o carregamento terminar.
@@ -229,7 +249,7 @@ Tudo fica em `%LOCALAPPDATA%\SecretSpot`, só no seu computador.
 
 | Arquivo | Conteúdo |
 | --- | --- |
-| `settings.xml` | Perfis por jogo, jogos adicionados pelo executável, jogo selecionado, pasta da Steam e wallpaper personalizado. |
+| `settings.xml` | Perfis por jogo, jogos adicionados pelo executável, jogo selecionado, pasta da Steam, wallpaper personalizado e preferências do gato. |
 | `window.xml` · `taskbar.xml` · `floating.xml` | Estados temporários usados para recuperar a janela do jogo após uma interrupção. |
 | `error.log` | Detalhes de erros inesperados. O SecretSpot avisa uma vez e continua aberto. |
 
@@ -265,12 +285,13 @@ O executável portátil, com todas as artes embutidas, sai em `dist\SecretSpot.e
 | `SceneCatalog.cs` · `AmbientComposition.cs` · `SceneOverlay.cs` · `WallpaperSpan.cs` · `DarkMotion.cs` | Temas, recorte das molduras, composição e animação dos wallpapers. |
 | `GameTaskbar.cs` | Botão do jogo na barra de tarefas. |
 | `BattleBlockDisplayMode.cs` · `DistraintDisplayMode.cs` | Preparação do modo janela desses dois jogos. |
+| `CatArt.cs` · `CatInput.cs` · `CatOverlay.cs` | Desenho do gato, leitura de teclado e mouse, animação, janela sobre o jogo e prévia. |
 
 </details>
 
 ## 🎨 Créditos das artes
 
-Os temas e o wallpaper da interface foram gerados com o ImageGen integrado. As molduras usam magenta puro para marcar onde o jogo entra, e o SecretSpot recorta essa cor ao montar a cena. Os prompts de cada arte estão em [Scenes/README.md](Scenes/README.md).
+O gato é desenhado em código (`CatArt.cs`), sem imagens de terceiros, em homenagem ao meme Bongo Cat, criado por [DitzyFlama](https://twitter.com/DitzyFlama) sobre um desenho de [StrayRogue](https://twitter.com/StrayRogue). Os temas e o wallpaper da interface foram gerados com o ImageGen integrado. As molduras usam magenta puro para marcar onde o jogo entra, e o SecretSpot recorta essa cor ao montar a cena. Os prompts de cada arte estão em [Scenes/README.md](Scenes/README.md).
 
 ## 🤝 Contribuindo
 
