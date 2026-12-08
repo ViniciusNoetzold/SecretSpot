@@ -23,7 +23,7 @@ namespace SecretSpot
         internal static WindowedLaunchResult Prepare(SteamGame game, Size size)
         {
             if (game == null) return WindowedLaunchResult.Unavailable;
-            if (!game.IsCustom && game.AppId == BattleBlockDisplayMode.AppId) return BattleBlockDisplayMode.PrepareForWindowedLaunch();
+            if (!game.IsCustom && game.AppId == BattleBlockDisplayMode.AppId) return BattleBlockDisplayMode.PrepareForWindowedLaunch(size);
             if (!game.IsCustom && game.AppId == DistraintDisplayMode.AppId) return DistraintDisplayMode.PrepareForWindowedLaunch();
 
             string celeste = CelesteSettings(game);
@@ -126,6 +126,11 @@ namespace SecretSpot
         // Rewrites one setting atomically, keeping the file's encoding and every other byte of text.
         internal static WindowedLaunchResult ReplaceSetting(string path, string pattern, string replacement)
         {
+            return ReplaceSetting(path, text => Regex.Replace(text, pattern, replacement));
+        }
+
+        internal static WindowedLaunchResult ReplaceSetting(string path, Func<string, string> transform)
+        {
             string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             bool created = false;
             try
@@ -134,7 +139,7 @@ namespace SecretSpot
                 Encoding encoding = DetectEncoding(original);
                 int preamble = encoding.GetPreamble().Length;
                 string text = encoding.GetString(original, preamble, original.Length - preamble);
-                string updated = Regex.Replace(text, pattern, replacement);
+                string updated = transform(text);
                 if (updated == text) return WindowedLaunchResult.AlreadyWindowed;
 
                 byte[] head = encoding.GetPreamble();

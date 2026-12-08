@@ -1,11 +1,13 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 namespace SecretSpot
@@ -22,15 +24,64 @@ namespace SecretSpot
         private static readonly byte[] Windowed = Encoding.ASCII.GetBytes("-windowed");
         private static readonly byte[] Borderless = Encoding.ASCII.GetBytes("-borderless");
 
-        public static WindowedLaunchResult PrepareForWindowedLaunch()
+        // Current builds keep the display mode in local\save\preferences.xml; older ones read the launch
+        // arguments in remote\BattleBlockTheaterConfig. Both are switched to a window when present.
+        public static WindowedLaunchResult PrepareForWindowedLaunch(Size size)
         {
             string path = SettingsPath();
-            return PrepareForWindowedLaunch(path, () =>
+            WindowedLaunchResult legacy = PrepareForWindowedLaunch(path, () =>
                 string.Equals(path, SettingsPath(), StringComparison.OrdinalIgnoreCase) ? GameIsOpen() : null);
+            if (legacy == WindowedLaunchResult.GameOpen) return legacy;
+
+            string preferences = PreferencesPath();
+            if (preferences == null) return legacy;
+            WindowedLaunchResult current = PreparePreferences(preferences, size, GameIsOpen);
+            if (current == WindowedLaunchResult.Updated || legacy == WindowedLaunchResult.Updated) return WindowedLaunchResult.Updated;
+            return current;
+        }
+
+        internal static WindowedLaunchResult PreparePreferences(string path, Size size, Func<bool?> gameIsOpen)
+        {
+            if (string.IsNullOrWhiteSpace(path) || gameIsOpen == null) return WindowedLaunchResult.Unavailable;
+            string text;
+            try { text = File.ReadAllText(path); }
+            catch (IOException) { return WindowedLaunchResult.Unavailable; }
+            catch (UnauthorizedAccessException) { return WindowedLaunchResult.Unavailable; }
+            catch (SecurityException) { return WindowedLaunchResult.Unavailable; }
+            if (PreferenceValue(text, "windowisfullscreen") == null || PreferenceValue(text, "windowiswindowmode") == null)
+                return WindowedLaunchResult.Unavailable;
+
+            bool? running = gameIsOpen();
+            if (running != false) return running == true ? WindowedLaunchResult.GameOpen : WindowedLaunchResult.Unavailable;
+
+            return WindowedMode.ReplaceSetting(path, content =>
+            {
+                content = SetPreference(content, "windowisfullscreen", "0");
+                content = SetPreference(content, "windowiswindowmode", "1");
+                if (size.Width > 0 && size.Height > 0)
+                {
+                    content = SetPreference(content, "windowwidth", size.Width.ToString(CultureInfo.InvariantCulture));
+                    content = SetPreference(content, "windowheight", size.Height.ToString(CultureInfo.InvariantCulture));
+                }
+                return content;
+            });
         }
 
         public static bool IsConfiguredFullscreen()
         {
+            string preferences = PreferencesPath();
+            if (preferences != null)
+            {
+                try
+                {
+                    string value = PreferenceValue(File.ReadAllText(preferences), "windowisfullscreen");
+                    if (value != null) return value != "0";
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                catch (SecurityException) { }
+            }
+
             string path = SettingsPath();
             if (path == null) return false;
 
@@ -75,7 +126,45 @@ namespace SecretSpot
             return FindSettingsPath(SteamCatalog.InstalledSteamDirectory(), SteamActiveUser());
         }
 
+        private static string PreferencesPath()
+        {
+            string app = FindAppDirectory(SteamCatalog.InstalledSteamDirectory(), SteamActiveUser());
+            if (app == null) return null;
+            string path = Path.Combine(app, "local", "save", "preferences.xml");
+            try { return File.Exists(path) ? path : null; }
+            catch (SecurityException) { return null; }
+        }
+
+        private static Regex PreferencePattern(string name)
+        {
+            return new Regex(@"(<param\s+type=""" + Regex.Escape(name) + @"""\s+value="")([^""]*)("")", RegexOptions.IgnoreCase);
+        }
+
+        internal static string PreferenceValue(string text, string name)
+        {
+            Match match = PreferencePattern(name).Match(text);
+            return match.Success ? match.Groups[2].Value : null;
+        }
+
+        // Changes only the first occurrence: the first <display> block holds the system settings.
+        private static string SetPreference(string text, string name, string value)
+        {
+            return PreferencePattern(name).Replace(text, m => m.Groups[1].Value + value + m.Groups[3].Value, 1);
+        }
+
         internal static string FindSettingsPath(string steamDirectory, uint activeUser)
+        {
+            string app = FindAppDirectory(steamDirectory, activeUser);
+            if (app == null) return null;
+            try
+            {
+                string config = Path.Combine(app, "remote", ConfigFile);
+                return File.Exists(config) ? config : null;
+            }
+            catch (SecurityException) { return null; }
+        }
+
+        internal static string FindAppDirectory(string steamDirectory, uint activeUser)
         {
             if (string.IsNullOrWhiteSpace(steamDirectory)) return null;
 
@@ -102,8 +191,8 @@ namespace SecretSpot
                 }
 
                 if (profile == null) return null;
-                string config = Path.Combine(profile, AppFolder, "remote", ConfigFile);
-                return File.Exists(config) ? config : null;
+                string app = Path.Combine(profile, AppFolder);
+                return Directory.Exists(app) ? app : null;
             }
             catch (IOException) { return null; }
             catch (UnauthorizedAccessException) { return null; }
