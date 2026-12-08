@@ -7,6 +7,7 @@ using System.Windows.Forms;
 namespace SecretSpot
 {
     public enum GamePauseMode { Escape, FocusLoss, None }
+    public enum StreamColor { Green, Blue, Magenta }
     public enum WindowPreset { Original, Compact, WorkArea, Scene }
 
     internal sealed class DisplayOption
@@ -23,6 +24,7 @@ namespace SecretSpot
         {
             Scene = SceneTheme.BlueLake;
             Brightness = 100;
+            MuteOnRecess = true;
         }
 
         public uint AppId { get; set; }
@@ -35,6 +37,8 @@ namespace SecretSpot
         public SceneTheme Scene { get; set; }
         public int Brightness { get; set; }
         public bool HideGameTaskbar { get; set; }
+        // Silences the game's sound while it is recessed and gives it back on resume.
+        public bool MuteOnRecess { get; set; }
     }
 
     public sealed class CustomGame
@@ -72,6 +76,8 @@ namespace SecretSpot
             CustomGames = new List<CustomGame>();
             WallpaperDisplays = 1;
             CatSize = CatSize.Medium;
+            CatKeys = new List<int>();
+            CatOpacity = 100;
         }
 
         public List<GameProfile> Profiles { get; set; }
@@ -98,6 +104,20 @@ namespace SecretSpot
         public bool CatFloatPlaced { get; set; }
         public int CatFloatX { get; set; }
         public int CatFloatY { get; set; }
+        // Locked on the desktop: clicks go through it and it cannot be dragged.
+        public bool CatLocked { get; set; }
+        // Opacity in percent, from 20 to 100.
+        public int CatOpacity { get; set; }
+        // The keys it shows, as virtual keys. Empty keeps the style's own keys.
+        public List<int> CatKeys { get; set; }
+        public bool ShouldSerializeCatKeys() { return CatKeys != null && CatKeys.Count > 0; }
+        // The window for streaming programs: open or not, where, and its solid background colour.
+        public bool StreamWindow { get; set; }
+        public int StreamX { get; set; }
+        public int StreamY { get; set; }
+        public int StreamWidth { get; set; }
+        public int StreamHeight { get; set; }
+        public StreamColor StreamColor { get; set; }
         // The recess shortcut as a Keys value with its Ctrl, Alt and Shift bits; 0 keeps the default.
         // Stored as a number because Keys mixes flags and plain values, which XmlSerializer cannot name.
         public int Shortcut { get; set; }
@@ -159,6 +179,14 @@ namespace SecretSpot
             return new SteamGame { AppId = AppId, InstallDirectory = InstallDirectory, Name = "Jogo",
                 ProcessName = ProcessName, TitleFilter = TitleFilter };
         }
+    }
+
+    // Audio sessions SecretSpot muted and has not unmuted yet, so a later run can give the sound back.
+    public sealed class AudioRecovery
+    {
+        public AudioRecovery() { Sessions = new List<string>(); }
+
+        public List<string> Sessions { get; set; }
     }
 
     internal sealed class LocalStore

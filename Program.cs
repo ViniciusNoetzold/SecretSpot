@@ -8,9 +8,9 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("SecretSpot")]
 [assembly: AssemblyDescription("Gerenciador de janelas para jogos no Windows")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 ViniciusNoetzold")]
-[assembly: AssemblyVersion("0.9.0.0")]
-[assembly: AssemblyFileVersion("0.9.0.0")]
-[assembly: AssemblyInformationalVersion("0.9.0")]
+[assembly: AssemblyVersion("0.10.0.0")]
+[assembly: AssemblyFileVersion("0.10.0.0")]
+[assembly: AssemblyInformationalVersion("0.10.0")]
 
 namespace SecretSpot
 {
@@ -20,8 +20,10 @@ namespace SecretSpot
         private static int reported;
 
         [STAThread]
-        private static void Main()
+        private static void Main(string[] args)
         {
+            // Opened by Windows at sign-in: tray only, no window and no message.
+            bool trayOnly = Array.Exists(args, item => string.Equals(item, Startup.TrayArgument, StringComparison.OrdinalIgnoreCase));
             folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SecretSpot");
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += (sender, e) => Report(e.Exception, true);
@@ -34,12 +36,13 @@ namespace SecretSpot
             {
                 if (!first)
                 {
+                    if (trayOnly) return;
                     MessageBox.Show("O SecretSpot já está aberto. Para trocar de versão, use Sair do SecretSpot no menu do ícone da bandeja e abra o novo executável.",
                         "SecretSpot", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
 
-                using (var app = new DesktopSession(new LocalStore(folder)))
+                using (var app = new DesktopSession(new LocalStore(folder), trayOnly))
                     Application.Run(app);
                 instance.ReleaseMutex();
             }

@@ -44,11 +44,14 @@ A partida continua sendo a do próprio jogo. O SecretSpot não injeta nada no jo
 | 🖥️ **Vários monitores** | Escolha a tela do jogo ou deixe no automático, que prefere a tela secundária. |
 | ⌨️ **Atalho global** | F1 ou a combinação que você escolher. Recolhe e retoma mesmo com outro aplicativo em foco, sem roubar o foco dele. |
 | ⏸️ **Pausa ao recolher** | Envia Esc ao jogo, usa a pausa por perda de foco do próprio jogo ou não pausa. |
+| 🔇 **Silêncio ao recolher** | Corta o som do jogo enquanto ele está escondido e devolve o volume ao retomar, como no mixer de volume do Windows. |
 | 🏞️ **Wallpapers de sessão** | Oito temas prontos, uma animação suave e a opção de usar a sua própria imagem. |
 | 🔅 **Brilho ajustável** | Escurece a área do jogo de 0 a 100% para combinar com o tema. |
 | 🙈 **Barra de tarefas discreta** | Oculta, se você quiser, o botão do jogo na barra durante a partida. |
 | 🧩 **Perfil por jogo** | Cada título guarda as próprias preferências. |
-| 🐱 **Gato e teclas** | Um gatinho, ou um quadro simples com as teclas e o mouse, acompanha o que você aperta num canto do jogo ou onde você arrastar na tela. |
+| 🐱 **Gato e teclas** | Um gatinho, ou um quadro simples com as teclas e o mouse, acompanha o que você aperta num canto do jogo ou onde você arrastar na tela. Você escolhe as teclas, a transparência e se ele fica travado. |
+| 📺 **Modo para streamers** | Uma janela com fundo de cor sólida para capturar no OBS e recortar com Chroma Key. |
+| 🔌 **Iniciar com o Windows** | Abre na bandeja ao ligar o PC, com o atalho e o gato na tela já ativos. |
 | 🛟 **Recuperação segura** | Se o SecretSpot fechar inesperadamente, ele devolve a janela do jogo ao reabrir. |
 
 ## 🚀 Começando
@@ -133,6 +136,7 @@ Os jogos adicionados aparecem com a etiqueta **PC**. Clique com o botão direito
 - Se o próprio jogo se minimizou ao perder o foco, o atalho o restaura e o traz para a frente.
 - Mudanças de monitor, tamanho ou modo feitas com o jogo recolhido são aplicadas na retomada.
 - Ao recolher, o SecretSpot solta as teclas que estavam pressionadas, para o personagem não sair andando sozinho.
+- Ao recolher, o som do jogo é cortado, e ao retomar volta no mesmo volume. Veja [Silenciar ao recolher](#silenciar-ao-recolher).
 
 **Pausa ao recolher** (por jogo):
 
@@ -145,6 +149,15 @@ Os jogos adicionados aparecem com a etiqueta **PC**. Clique com o botão direito
 > [!TIP]
 > Use **Testar atalho** para conferir esse fluxo no jogo que você vai usar.
 
+### Silenciar ao recolher
+
+**Silenciar o jogo ao recolher**, na aba **Sessão**, vem ligado em todos os jogos e pode ser desligado em cada um. O SecretSpot faz o mesmo que o mixer de volume do Windows: silencia só o jogo, e nenhum outro programa.
+
+- Vale também para os processos que o jogo abre, porque alguns tocam o som num processo separado (jogos de RPG Maker MV e MZ, por exemplo).
+- Se o jogo abrir um som novo enquanto está escondido, como ao conectar um fone, esse som também fica mudo.
+- Ao retomar, só volta o que o SecretSpot silenciou. Se você tinha deixado o jogo mudo no mixer, ele continua mudo.
+- O Windows lembra o mudo de cada programa. Se o SecretSpot fechar com o jogo escondido, ele devolve o som na próxima vez que abrir, assim que o jogo tocar de novo.
+
 ### Trocar o atalho
 
 Na aba **Sessão**, clique em **Atalho para recolher e retomar** (ou selecione o campo e aperte Enter) e pressione a nova combinação. Ela passa a valer na hora e fica salva.
@@ -156,7 +169,13 @@ Na aba **Sessão**, clique em **Atalho para recolher e retomar** (ou selecione o
 
 ### 🔔 Bandeja do Windows
 
-Fechar a janela pelo **X** deixa o SecretSpot na bandeja, com o atalho ainda ativo. Pelo ícone da bandeja você pode **Abrir biblioteca**, **Recolher jogo**, **Retomar jogo**, ligar ou desligar **Gato/teclas na tela** ou **Sair do SecretSpot**, que devolve a janela do jogo ao estado normal antes de encerrar.
+Fechar a janela pelo **X** deixa o SecretSpot na bandeja, com o atalho ainda ativo. Pelo ícone da bandeja você pode **Abrir biblioteca**, **Recolher jogo**, **Retomar jogo**, ligar ou desligar **Gato/teclas na tela**, **Travar posição na tela**, **Janela para OBS** e **Iniciar com o Windows**, ou **Sair do SecretSpot**, que devolve a janela do jogo ao estado normal antes de encerrar.
+
+### Iniciar com o Windows
+
+Marque **Iniciar com o Windows, na bandeja**, na aba **Sessão** (ou no menu da bandeja). Ao ligar o PC, o SecretSpot abre só na bandeja, sem janela, com o atalho pronto. Se você deixou o gato ou o quadro na tela, ele já aparece, e a janela para OBS também, se estava aberta.
+
+A opção fica na lista de aplicativos de inicialização do Windows (Configurações → Aplicativos → Inicialização), onde também pode ser desligada. Se você mover o `SecretSpot.exe` de pasta, abra-o uma vez para a entrada apontar para o lugar novo.
 
 ## 🐱 Gato e teclas
 
@@ -172,7 +191,7 @@ Um quadro que acompanha o que você faz no teclado e no mouse, em dois estilos:
 - **Gato**: um gatinho no estilo do meme dos bongôs, com um mouse e um teclado RGB virado para ele. Cada tecla de jogo que você aperta, ele bate com a pata no lugar dela; cada clique aparece no mouse dele.
 - **Só teclas e mouse**: a mesma ideia, mais simples e sem o gato. Meio teclado (Esc, 1 a 5, Tab, Q W E R T, Caps, A S D F G, Shift, Z X C V B, Ctrl, Alt e Espaço) e um mouse no mousepad: a tecla acende enquanto está pressionada, os botões acendem no clique e o mouse desliza junto com o seu.
 
-Tudo fica na aba **Gato e teclas**, com **Estilo** e **Tamanho**. Há dois jeitos de usar:
+Tudo fica na aba **Gato e teclas**, com **Estilo**, **Tamanho**, **Teclas mostradas**, **Transparência** e **Travar posição**. Há três jeitos de usar:
 
 **No canto do jogo.** Marque **Mostrar no canto do jogo durante a partida**. A opção vale para todos os jogos.
 
@@ -184,14 +203,24 @@ Tudo fica na aba **Gato e teclas**, com **Estilo** e **Tamanho**. Há dois jeito
 **Na tela, onde você quiser.** Clique em **Mostrar na tela** (ou use **Gato/teclas na tela** na bandeja). O quadro aparece por cima de todas as janelas, mesmo sem jogo aberto. Serve para jogos abertos por fora do SecretSpot ou só para enfeitar a tela.
 
 - **Arraste** com o botão esquerdo para qualquer canto ou monitor. O SecretSpot lembra o lugar na próxima vez.
-- **Botão direito** abre um menu para trocar o estilo e o tamanho, abrir o SecretSpot ou tirar o quadro da tela.
+- **Botão direito** abre um menu para trocar o estilo, o tamanho, a transparência e as teclas, travar a posição, abrir a janela para OBS, abrir o SecretSpot ou tirar o quadro da tela.
+- **Travar posição**: depois de arrastar para o lugar certo, trave. Os cliques passam através dele, como no modo dentro do jogo, e ele não sai do lugar por engano. Para destravar, desmarque **Travar posição** na aba ou na bandeja.
 - Ele reage ao teclado e ao mouse em qualquer programa e ainda some quando você recolhe um jogo do SecretSpot.
 - Enquanto ele está na tela, o do canto do jogo não aparece, para não ficar repetido.
 
-Vale para os dois:
+**Numa janela para o OBS.** Clique em **Janela para OBS**. O OBS não consegue capturar o quadro que fica por cima de tudo, então essa é uma janela normal, com o gato ou o quadro sobre uma cor sólida:
 
-- **Teclas que ele mostra**: W A S D, Espaço, Shift, Ctrl, Alt, Tab, Caps, Esc, os números, Q E R T, F G e Z X C V B. No gato, as outras teclas do teclado ficam só de enfeite.
-- **Mouse de verdade**: com o cursor visível, o mouse fica no mesmo ponto do cursor dentro do jogo (ou do monitor, na tela). Em jogos em 3D, que escondem o cursor, ele segue o movimento da sua mão e volta ao centro.
+1. No OBS, adicione uma fonte **Captura de janela** e escolha **SecretSpot · captura para OBS**.
+2. Nos filtros da fonte, adicione **Chroma Key** (ou **Color Key**) com a mesma cor do fundo.
+3. Redimensione a janela à vontade: o desenho acompanha. O botão direito troca o fundo entre **verde**, **azul** e **magenta**, para não brigar com as cores do seu jogo ou da sua câmera.
+
+A janela reage ao teclado e ao mouse mesmo com o jogo em foco. Não a minimize: janelas minimizadas não aparecem na captura. O SecretSpot lembra o tamanho, o lugar e a cor.
+
+Vale para todos:
+
+- **Teclas mostradas**: por padrão, W A S D, Espaço, Shift, Ctrl, Alt, Tab, Caps, Esc, Q E R T, F G, Z X C V B e os números. Clique em **Escolher teclas…** para marcar outras no desenho de um teclado completo ou apertando-as no seu teclado: F, E, I, M, setas, teclado numérico, teclas de função. O quadro mostra as escolhidas nas mesmas posições do teclado, aproximando os grupos distantes, e o gato bate em qualquer uma delas. **Padrão do estilo** desfaz a escolha.
+- **Transparência**: nenhuma, pouca, média ou muita, no jogo e na tela.
+- **Mouse de verdade**: com o cursor visível, o mouse fica no mesmo ponto do cursor dentro do jogo (ou do monitor, na tela). Em jogos em 3D, que escondem o cursor, ele segue o movimento da sua mão e volta ao centro. A **rodinha** acende e mostra o sentido quando você rola, e os **botões laterais** (voltar e avançar) acendem no clique.
 - **Prévia** abre uma janela para testar teclado e mouse com o estilo escolhido. **Esc** fecha.
 
 Ele lê teclado e mouse pela Raw Input do Windows, o mesmo canal que os jogos usam, só enquanto está na tela. Nada é gravado, bloqueado ou injetado.
@@ -256,6 +285,18 @@ Teste a opção **Enviar Esc** e veja o que a tecla faz nesse jogo. Se ele tiver
 </details>
 
 <details>
+<summary><b>O jogo ficou sem som</b></summary>
+
+Abra o SecretSpot: ele devolve o som que silenciou assim que o jogo tocar de novo. Se continuar mudo, abra o mixer de volume do Windows (botão direito no ícone de som → **Mixer de volume**) e ative o som do jogo. Para não silenciar um jogo, desmarque **Silenciar o jogo ao recolher** na aba **Sessão**.
+</details>
+
+<details>
+<summary><b>O OBS não mostra o gato</b></summary>
+
+Use **Janela para OBS** e capture essa janela com **Captura de janela**, não o quadro que fica por cima de tudo. Ela precisa estar aberta e não minimizada (pode ficar atrás de outras janelas).
+</details>
+
+<details>
 <summary><b>O jogo voltou, mas o teclado continua em outro aplicativo</b></summary>
 
 É o esperado: o SecretSpot não rouba o foco. Clique dentro da janela do jogo.
@@ -279,9 +320,12 @@ Tudo fica em `%LOCALAPPDATA%\SecretSpot`, só no seu computador.
 
 | Arquivo | Conteúdo |
 | --- | --- |
-| `settings.xml` | Perfis por jogo, jogos adicionados pelo executável, jogo selecionado, pasta da Steam, wallpaper personalizado, atalho escolhido e preferências do gato e das teclas, inclusive onde você deixou o quadro na tela. |
+| `settings.xml` | Perfis por jogo, jogos adicionados pelo executável, jogo selecionado, pasta da Steam, wallpaper personalizado, atalho escolhido e preferências do gato e das teclas, inclusive onde você deixou o quadro na tela e a janela para OBS. |
 | `window.xml` · `taskbar.xml` · `floating.xml` | Estados temporários usados para recuperar a janela do jogo após uma interrupção. |
+| `audio.xml` | Temporário: quais sons o SecretSpot silenciou, para devolvê-los se ele fechar com o jogo escondido. |
 | `error.log` | Detalhes de erros inesperados. O SecretSpot avisa uma vez e continua aberto. |
+
+A opção **Iniciar com o Windows** grava uma entrada em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, apagada ao desmarcar.
 
 O SecretSpot não usa internet, não coleta dados e não pede login: ele conversa apenas com o cliente Steam instalado e com os jogos que você abre.
 
@@ -297,7 +341,15 @@ cd SecretSpot
 
 O executável portátil, com todas as artes embutidas, sai em `dist\SecretSpot.exe`. Para outro nome, passe o caminho: `.\build.cmd "dist\SecretSpot-teste.exe"`.
 
-Cada push e pull request é compilado no [GitHub Actions](https://github.com/ViniciusNoetzold/SecretSpot/actions/workflows/build.yml) com o mesmo `build.cmd`, em C# 5 e com avisos tratados como erro. O `SecretSpot.exe` de cada execução fica disponível nos artefatos dela.
+Para rodar os testes automáticos:
+
+```powershell
+.\test.cmd
+```
+
+Eles compilam o código do programa junto com `tests\Checks.cs` e conferem as regras do atalho, a gravação e leitura das configurações (inclusive de versões antigas), o teclado e a montagem do quadro com qualquer escolha de teclas, a posição do overlay, o desenho do gato e do quadro, o seletor de teclas, a árvore de processos e as chamadas de áudio usadas para silenciar o jogo, a inicialização com o Windows e a versão do executável.
+
+Cada push e pull request é compilado e testado no [GitHub Actions](https://github.com/ViniciusNoetzold/SecretSpot/actions/workflows/build.yml) num Windows de verdade: `build.cmd` (C# 5, avisos tratados como erro), `test.cmd` e `tests\smoke.ps1`, que abre o `SecretSpot.exe` três vezes por alguns segundos, com configurações diferentes (primeira abertura, na bandeja com o quadro travado e a janela para OBS, e o gato na tela fora do monitor), e falha se ele fechar sozinho ou registrar um erro. O `SecretSpot.exe` de cada execução fica nos artefatos dela, e ao publicar um release o workflow `release.yml` compila, testa e anexa o executável.
 
 <details>
 <summary><b>Mapa do código</b></summary>
@@ -318,7 +370,11 @@ Cada push e pull request é compilado no [GitHub Actions](https://github.com/Vin
 | `GameTaskbar.cs` | Botão do jogo na barra de tarefas. |
 | `BattleBlockDisplayMode.cs` · `DistraintDisplayMode.cs` | Preparação do modo janela desses dois jogos. |
 | `ShortcutKeys.cs` | Regras e nomes do atalho de recolher e retomar. |
-| `CatArt.cs` · `BoardArt.cs` · `CatInput.cs` · `CatOverlay.cs` | Desenho do gato e do quadro de teclas, leitura de teclado e mouse, animação, janela sobre o jogo ou na tela e prévia. |
+| `GameAudio.cs` | Silencia e devolve o som do jogo pelas sessões de áudio do Windows. |
+| `Startup.cs` | Entrada de inicialização com o Windows. |
+| `CatArt.cs` · `BoardArt.cs` · `KeyLayout.cs` · `CatInput.cs` · `CatOverlay.cs` | Desenho do gato e do quadro de teclas, teclado completo, leitura de teclado e mouse, animação, janela sobre o jogo ou na tela e prévia. |
+| `KeyPicker.cs` · `StreamWindow.cs` | Seletor das teclas mostradas e janela de captura para OBS. |
+| `sources.rsp` · `build.cmd` · `test.cmd` · `tests\` | Lista de fontes, compilação, testes automáticos e o teste que abre o programa. |
 
 </details>
 

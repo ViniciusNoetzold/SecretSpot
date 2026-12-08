@@ -44,7 +44,7 @@ namespace SecretSpot
         }
 
         // Returns true when the pose moved enough since the last frame that was drawn.
-        public bool Update(CatInput input, bool active, Rectangle cursorArea, int now)
+        public bool Update(CatInput input, int[] tracked, bool active, Rectangle cursorArea, int now)
         {
             float elapsed = started ? Math.Max(0, Math.Min(0.1f, unchecked(now - lastTick) / 1000f)) : 0.016f;
             if (!started)
@@ -55,11 +55,11 @@ namespace SecretSpot
             }
             started = true;
             lastTick = now;
-            input.Pump(now);
+            input.Pump(now, tracked);
 
             CatPose pose = Pose;
             pose.LitKeys.Clear();
-            int key = active ? input.LatestKey(CatArt.TrackedKeys, pose.LitKeys) : 0;
+            int key = active ? input.LatestKey(tracked, pose.LitKeys) : 0;
             bool newKey = input.KeyPresses != keyPresses && active;
             bool newClick = input.Clicks != clicks && active;
             keyPresses = input.KeyPresses;
@@ -89,7 +89,10 @@ namespace SecretSpot
             pose.LeftButton = active && input.IsButtonDown(0);
             pose.RightButton = active && input.IsButtonDown(1);
             pose.MiddleButton = active && input.IsButtonDown(2);
-            float pressing = pose.LeftButton || pose.RightButton || pose.MiddleButton || active && (input.IsButtonDown(3) || input.IsButtonDown(4)) ? 1 : 0;
+            pose.BackButton = active && input.IsButtonDown(3);
+            pose.ForwardButton = active && input.IsButtonDown(4);
+            pose.Wheel = active ? input.WheelDirection(now) : 0;
+            float pressing = pose.LeftButton || pose.RightButton || pose.MiddleButton || pose.BackButton || pose.ForwardButton ? 1 : 0;
             pose.MousePress += (pressing - pose.MousePress) * Ease(elapsed, 40);
 
             int dx, dy;
@@ -199,6 +202,8 @@ namespace SecretSpot
         private CatPlacement placement;
         private CatSize size;
         private OverlayArt art = OverlayArt.Cat;
+        private byte alpha = 255;
+        private bool locked;
         private Point location;
         private Point desktopSpot;
         private bool shown;
@@ -218,16 +223,40 @@ namespace SecretSpot
             timer.Tick += delegate { Step(); };
         }
 
-        public void Follow(IntPtr gameWindow, Func<Rectangle> area, Func<IntPtr> above, CatPlacement where, CatSize scale,
-            CatStyle style)
+        // How it looks wherever it is: style, size, the keys it shows, opacity in percent and, on the
+        // desktop, whether it is locked in place with every click going through it.
+        public void Configure(CatStyle style, CatSize scale, int[] keys, int opacity, bool locks)
+        {
+            if (disposed) return;
+            size = scale;
+            if (!art.Matches(style, keys))
+            {
+                art = OverlayArt.For(style, keys);
+                if (surface != null) surface.Dispose();
+                surface = null;
+                painted = false;
+            }
+            byte next = (byte)Math.Round(255 * Math.Max(20, Math.Min(100, opacity)) / 100.0);
+            if (next != alpha)
+            {
+                alpha = next;
+                painted = false;
+            }
+            if (locks != locked)
+            {
+                locked = locks;
+                // The window styles decide whether clicks reach it, so a new window takes the change.
+                if (mode == Mode.Desktop) Rebuild();
+            }
+        }
+
+        public void Follow(IntPtr gameWindow, Func<Rectangle> area, Func<IntPtr> above, CatPlacement where)
         {
             if (disposed || gameWindow == IntPtr.Zero) return;
             Enter(Mode.Game);
             gameArea = area;
             anchor = above;
             placement = where;
-            size = scale;
-            UseArt(style);
             if (game != gameWindow)
             {
                 game = gameWindow;
@@ -241,18 +270,16 @@ namespace SecretSpot
 
         // Puts the overlay on the desktop with its top-left corner at spot, or above the taskbar at
         // the bottom right when there is none. While it stays out, later calls keep where it was dragged.
-        public void Float(Point? spot, CatSize scale, CatStyle style)
+        public void Float(Point? spot)
         {
             if (disposed) return;
             if (mode != Mode.Desktop)
             {
                 Enter(Mode.Desktop);
-                desktopSpot = spot ?? DefaultSpot(scale, OverlayArt.For(style));
+                desktopSpot = spot ?? DefaultSpot(size, art);
                 rig.Reset();
                 painted = false;
             }
-            size = scale;
-            UseArt(style);
             nextOrderCheck = Environment.TickCount;
             Step();
         }
@@ -347,14 +374,7 @@ namespace SecretSpot
                 input.Acquire();
                 timer.Start();
             }
-            else
-            {
-                // Each mode has its own window: click-through over a game, draggable on the desktop.
-                Hide();
-                if (window != null) window.DestroyHandle();
-                window = null;
-                painted = false;
-            }
+            else Rebuild();
             if (next == Mode.Off)
             {
                 timer.Stop();
@@ -364,13 +384,12 @@ namespace SecretSpot
             gameProcess = 0;
         }
 
-        private void UseArt(CatStyle style)
+        // Each mode has its own window: click-through over a game, draggable on the desktop unless locked.
+        private void Rebuild()
         {
-            OverlayArt next = OverlayArt.For(style);
-            if (next == art) return;
-            art = next;
-            if (surface != null) surface.Dispose();
-            surface = null;
+            Hide();
+            if (window != null) window.DestroyHandle();
+            window = null;
             painted = false;
         }
 
@@ -458,10 +477,10 @@ namespace SecretSpot
         // where it is (during a drag); otherwise it goes to bounds.
         private bool Render(Rectangle bounds, bool active, Rectangle cursorArea, int now, bool inPlace)
         {
-            bool changed = rig.Update(input, active, cursorArea, now);
+            bool changed = rig.Update(input, art.Keys, active, cursorArea, now);
             if (window == null)
             {
-                window = new LayeredWindow(mode == Mode.Desktop);
+                window = new LayeredWindow(mode == Mode.Desktop, mode == Mode.Desktop && !locked);
                 window.MoveEnded += OnMoveEnded;
                 window.MenuRequested += RequestMenu;
                 shown = false;
@@ -478,7 +497,7 @@ namespace SecretSpot
             bool moved = bounds.Location != location;
             if (!painted || changed) surface.Paint(rig.Pose);
             if (painted && !changed && !moved) return true;
-            if (!surface.Present(window.Handle, inPlace ? (Point?)null : bounds.Location)) return false;
+            if (!surface.Present(window.Handle, inPlace ? (Point?)null : bounds.Location, alpha)) return false;
             painted = true;
             location = bounds.Location;
             return true;
@@ -528,7 +547,8 @@ namespace SecretSpot
         }
 
         // Never activated and absent from Alt+Tab. Over a game every click goes through it; on the
-        // desktop it is always on top and the whole picture works as a title bar for dragging.
+        // desktop it is always on top and the whole picture works as a title bar for dragging, unless
+        // the player locked it: then clicks go through it there too.
         private sealed class LayeredWindow : NativeWindow
         {
             private const int Popup = unchecked((int)0x80000000);
@@ -550,10 +570,10 @@ namespace SecretSpot
             private const int ActivateNever = 3;
             private readonly bool movable;
 
-            public LayeredWindow(bool movable)
+            public LayeredWindow(bool topmost, bool movable)
             {
                 this.movable = movable;
-                int extended = ToolWindow | Layered | NoActivateStyle | (movable ? Topmost : Transparent);
+                int extended = ToolWindow | Layered | NoActivateStyle | (topmost ? Topmost : 0) | (movable ? 0 : Transparent);
                 CreateHandle(new CreateParams { Style = Popup, ExStyle = extended, Width = 1, Height = 1 });
             }
 
@@ -688,7 +708,7 @@ namespace SecretSpot
         }
 
         // Without a position the window keeps its place, which is how a drag in progress stays smooth.
-        public bool Present(IntPtr window, Point? at)
+        public bool Present(IntPtr window, Point? at, byte alpha)
         {
             IntPtr screen = GetDC(IntPtr.Zero);
             if (screen == IntPtr.Zero) return false;
@@ -696,7 +716,7 @@ namespace SecretSpot
             {
                 Size size = Size;
                 Point origin = Point.Empty;
-                var blend = new BlendFunction { ConstantAlpha = 255, AlphaFormat = 1 };
+                var blend = new BlendFunction { ConstantAlpha = alpha, AlphaFormat = 1 };
                 if (!at.HasValue)
                     return UpdateLayeredWindowInPlace(window, screen, IntPtr.Zero, ref size, memory, ref origin, 0, ref blend, PerPixelAlpha);
                 Point destination = at.Value;
@@ -783,11 +803,11 @@ namespace SecretSpot
         private Bitmap still;
         private Rectangle stage;
 
-        public CatPreview(CatInput input, CatStyle style)
+        public CatPreview(CatInput input, OverlayArt art)
         {
             this.input = input;
-            art = OverlayArt.For(style);
-            Text = style == CatStyle.Board ? "Prévia das teclas e do mouse" : "Prévia do gato";
+            this.art = art;
+            Text = art.Style == CatStyle.Board ? "Prévia das teclas e do mouse" : "Prévia do gato";
             AutoScaleDimensions = new SizeF(96, 96);
             AutoScaleMode = AutoScaleMode.Dpi;
             ClientSize = new Size(640, 470);
@@ -803,7 +823,8 @@ namespace SecretSpot
             KeyPreview = true;
             hint = new Label {
                 Dock = DockStyle.Bottom, Height = 58, TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false,
-                Text = "Experimente WASD, Espaço, Shift, Ctrl, números e o mouse (mover e clicar).\n"
+                Text = (art.Custom ? "Experimente as teclas escolhidas" : "Experimente WASD, Espaço, Shift, Ctrl, números")
+                    + " e o mouse: mover, clicar, rodinha e botões laterais.\n"
                     + "No jogo, fica no canto e some junto com o jogo ao recolher. Esc fecha esta prévia."
             };
             Controls.Add(hint);
@@ -898,7 +919,7 @@ namespace SecretSpot
         private void Step()
         {
             bool active = ActiveForm == this;
-            if (rig.Update(input, active, RectangleToScreen(stage), Environment.TickCount)) Invalidate(stage);
+            if (rig.Update(input, art.Keys, active, RectangleToScreen(stage), Environment.TickCount)) Invalidate(stage);
         }
     }
 }

@@ -1,2 +1,4 @@
 # Batch files keep Windows line endings so cmd.exe parses them the same everywhere.
 *.cmd text eol=crlf
+*.rsp text eol=crlf
+*.ps1 text eol=crlf

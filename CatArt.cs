@@ -14,6 +14,11 @@ namespace SecretSpot
         public bool LeftButton;
         public bool RightButton;
         public bool MiddleButton;
+        // The side buttons: back (X1) and forward (X2).
+        public bool BackButton;
+        public bool ForwardButton;
+        // The wheel while it turns: 1 away from the player (scroll up), -1 towards, 0 still.
+        public int Wheel;
         public float PawX = CatArt.RestPaw.X;
         public float PawY = CatArt.RestPaw.Y;
         public float PawLift = 1;
@@ -32,6 +37,9 @@ namespace SecretSpot
             other.LeftButton = LeftButton;
             other.RightButton = RightButton;
             other.MiddleButton = MiddleButton;
+            other.BackButton = BackButton;
+            other.ForwardButton = ForwardButton;
+            other.Wheel = Wheel;
             other.PawX = PawX;
             other.PawY = PawY;
             other.PawLift = PawLift;
@@ -49,6 +57,7 @@ namespace SecretSpot
             return Math.Abs(other.MouseX - MouseX) < 0.004f && Math.Abs(other.MouseY - MouseY) < 0.004f
                 && Math.Abs(other.MousePress - MousePress) < 0.02f && other.LeftButton == LeftButton
                 && other.RightButton == RightButton && other.MiddleButton == MiddleButton
+                && other.BackButton == BackButton && other.ForwardButton == ForwardButton && other.Wheel == Wheel
                 && Math.Abs(other.PawX - PawX) < 0.25f && Math.Abs(other.PawY - PawY) < 0.25f
                 && Math.Abs(other.PawLift - PawLift) < 0.02f && Math.Abs(other.Squint - Squint) < 0.03f
                 && Math.Abs(other.Tap - Tap) < 0.03f
@@ -72,7 +81,6 @@ namespace SecretSpot
         private const float StripHeight = 9f;
         private const float RestDepth = 14f;
         private const float KeysTop = BoardPadding + StripHeight;
-        private const float MainTop = KeysTop + 1.5f * Unit;
         private const float BoardWidth = 22.5f * Unit + 2 * BoardPadding;
         private const float BoardHeight = KeysTop + 6.5f * Unit + 3 + RestDepth + BoardPadding;
         private static readonly Color Ink = Color.FromArgb(24, 22, 28);
@@ -88,14 +96,18 @@ namespace SecretSpot
             Color.FromArgb(255, 200, 70), Color.FromArgb(255, 110, 150), Color.FromArgb(225, 80, 230), Color.FromArgb(130, 100, 255) };
         private static readonly KeyCap[] Keys = BuildKeyboard();
         private static readonly Dictionary<int, KeyCap> KeysByCode = IndexKeys();
-        public static readonly int[] TrackedKeys = TrackedCodes();
+        // What the cat plays unless the player picks other keys: the left-hand gaming keys and the numbers.
+        public static readonly int[] DefaultKeys = {
+            0x1B, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x30, 0x09, 0x51, 0x57, 0x45, 0x52, 0x54,
+            0x14, 0x41, 0x53, 0x44, 0x46, 0x47, 0xA0, 0x5A, 0x58, 0x43, 0x56, 0x42, 0xA2, 0xA4, 0x20
+        };
         private static Font legendFont;
         private static Font smallLegendFont;
         private static Region armOutlineArea;
         private static readonly RectangleF Pad = new RectangleF(0, 0, 124, 92);
 
-        // Virtual-key codes of the keys the cat plays. Everything else on the keyboard is scenery.
-        public static bool IsTracked(int key)
+        // Whether the key is on the cat's keyboard, so the cat can play it.
+        public static bool HasKey(int key)
         {
             KeyCap cap;
             return KeysByCode.TryGetValue(key, out cap);
@@ -357,10 +369,22 @@ namespace SecretSpot
             }
             using (var seam = new Pen(Color.FromArgb(10, 10, 12), 1.6f))
                 graphics.DrawLine(seam, center.X, buttons.Y + 4, center.X, body.Bottom - 1);
-            using (var wheel = new SolidBrush(pose.MiddleButton ? Lit : Color.FromArgb(120, 214, 255)))
+            using (var wheel = new SolidBrush(pose.MiddleButton || pose.Wheel != 0 ? Lit : Color.FromArgb(120, 214, 255)))
                 graphics.FillEllipse(wheel, center.X - 2.2f, buttons.Y + 9, 4.4f, 9);
+            // The side buttons go on the side the paw leaves in sight; forward is the one nearer the front.
+            DrawSideButton(graphics, new RectangleF(center.X - 15.4f, center.Y + 0.5f, 3.6f, 8.5f), pose.BackButton);
+            DrawSideButton(graphics, new RectangleF(center.X - 14f, center.Y + 10.5f, 3.6f, 8.5f), pose.ForwardButton);
             using (var outline = new Pen(Color.FromArgb(8, 8, 10), 2f)) graphics.DrawEllipse(outline, body);
             graphics.Restore(state);
+        }
+
+        private static void DrawSideButton(Graphics graphics, RectangleF area, bool pressed)
+        {
+            using (GraphicsPath pill = Rounded(area, 1.8f))
+            {
+                using (var fill = new SolidBrush(pressed ? Color.FromArgb(255, 244, 222) : Color.FromArgb(74, 74, 84))) graphics.FillPath(fill, pill);
+                using (var edge = new Pen(Color.FromArgb(8, 8, 10), 0.9f)) graphics.DrawPath(edge, pill);
+            }
         }
 
         private static void DrawMouseArm(Graphics graphics, CatPose pose)
@@ -572,54 +596,12 @@ namespace SecretSpot
 
         private static KeyCap[] BuildKeyboard()
         {
-            // Rows of label, width in key units and the Windows virtual key the cat plays (0 for the
-            // rest of the keyboard). A null label leaves a gap. Left Shift/Ctrl/Alt use their sided codes.
+            // The shared full keyboard, placed on the cat's board below the light strip.
             var keys = new List<KeyCap>();
-            AddRow(keys, KeysTop, "Esc", 1f, 0x1B, null, 1f, 0, "F1", 1f, 0, "F2", 1f, 0, "F3", 1f, 0, "F4", 1f, 0,
-                null, 0.5f, 0, "F5", 1f, 0, "F6", 1f, 0, "F7", 1f, 0, "F8", 1f, 0, null, 0.5f, 0, "F9", 1f, 0,
-                "F10", 1f, 0, "F11", 1f, 0, "F12", 1f, 0, null, 0.25f, 0, "Prt", 1f, 0, "Scr", 1f, 0, "Pau", 1f, 0);
-            AddRow(keys, MainTop, "`", 1f, 0, "1", 1f, 0x31, "2", 1f, 0x32, "3", 1f, 0x33, "4", 1f, 0x34, "5", 1f, 0x35,
-                "6", 1f, 0x36, "7", 1f, 0x37, "8", 1f, 0x38, "9", 1f, 0x39, "0", 1f, 0x30, "-", 1f, 0, "=", 1f, 0,
-                "←", 2f, 0, null, 0.25f, 0, "Ins", 1f, 0, "Hm", 1f, 0, "PU", 1f, 0, null, 0.25f, 0,
-                "Nm", 1f, 0, "/", 1f, 0, "*", 1f, 0, "-", 1f, 0);
-            AddRow(keys, MainTop + Unit, "Tab", 1.5f, 0x09, "Q", 1f, 0x51, "W", 1f, 0x57, "E", 1f, 0x45, "R", 1f, 0x52,
-                "T", 1f, 0x54, "Y", 1f, 0, "U", 1f, 0, "I", 1f, 0, "O", 1f, 0, "P", 1f, 0, "[", 1f, 0, "]", 1f, 0,
-                "\\", 1.5f, 0, null, 0.25f, 0, "Del", 1f, 0, "End", 1f, 0, "PD", 1f, 0, null, 0.25f, 0,
-                "7", 1f, 0, "8", 1f, 0, "9", 1f, 0);
-            AddRow(keys, MainTop + 2 * Unit, "Caps", 1.75f, 0x14, "A", 1f, 0x41, "S", 1f, 0x53, "D", 1f, 0x44, "F", 1f, 0x46,
-                "G", 1f, 0x47, "H", 1f, 0, "J", 1f, 0, "K", 1f, 0, "L", 1f, 0, "Ç", 1f, 0, "~", 1f, 0, "Ent", 2.25f, 0,
-                null, 3.5f, 0, "4", 1f, 0, "5", 1f, 0, "6", 1f, 0);
-            AddRow(keys, MainTop + 3 * Unit, "Shift", 2.25f, 0xA0, "Z", 1f, 0x5A, "X", 1f, 0x58, "C", 1f, 0x43, "V", 1f, 0x56,
-                "B", 1f, 0x42, "N", 1f, 0, "M", 1f, 0, ",", 1f, 0, ".", 1f, 0, ";", 1f, 0, "Shift", 2.75f, 0,
-                null, 1.25f, 0, "↑", 1f, 0, null, 1.25f, 0, "1", 1f, 0, "2", 1f, 0, "3", 1f, 0);
-            AddRow(keys, MainTop + 4 * Unit, "Ctrl", 1.25f, 0xA2, "Win", 1.25f, 0, "Alt", 1.25f, 0xA4, "", 6.25f, 0x20,
-                "AltGr", 1.25f, 0, "Win", 1.25f, 0, "Fn", 1.25f, 0, "Ctrl", 1.25f, 0, null, 0.25f, 0,
-                "←", 1f, 0, "↓", 1f, 0, "→", 1f, 0, null, 0.25f, 0, "0", 2f, 0, ",", 1f, 0);
-            // The two tall keys of the number pad.
-            keys.Add(new KeyCap { Label = "+", Bounds = new RectangleF(BoardPadding + 21.5f * Unit, MainTop + Unit, Unit, 2 * Unit) });
-            keys.Add(new KeyCap { Label = "Ent", Bounds = new RectangleF(BoardPadding + 21.5f * Unit, MainTop + 3 * Unit, Unit, 2 * Unit) });
+            foreach (KeySpot spot in KeyLayout.All)
+                keys.Add(new KeyCap { Label = spot.Label, Code = spot.Code, Bounds = new RectangleF(
+                    BoardPadding + spot.Bounds.X * Unit, KeysTop + spot.Bounds.Y * Unit, spot.Bounds.Width * Unit, spot.Bounds.Height * Unit) });
             return keys.ToArray();
-        }
-
-        private static void AddRow(List<KeyCap> keys, float top, params object[] row)
-        {
-            float x = BoardPadding;
-            for (int index = 0; index < row.Length; index += 3)
-            {
-                float units = (float)row[index + 1];
-                string label = (string)row[index];
-                if (label != null)
-                    keys.Add(new KeyCap { Label = label, Code = (int)row[index + 2],
-                        Bounds = new RectangleF(x, top, units * Unit, Unit) });
-                x += units * Unit;
-            }
-        }
-
-        private static int[] TrackedCodes()
-        {
-            var codes = new List<int>();
-            foreach (KeyCap cap in Keys) if (cap.Code != 0) codes.Add(cap.Code);
-            return codes.ToArray();
         }
 
         private static Dictionary<int, KeyCap> IndexKeys()

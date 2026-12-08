@@ -1,0 +1,42 @@
+name: Release
+
+# When a release is published, builds and tests that tag on Windows and attaches SecretSpot.exe.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  attach:
+    name: Anexar o executável
+    runs-on: windows-latest
+    steps:
+      - name: Baixar o código da tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: Compilar com build.cmd
+        shell: cmd
+        run: call build.cmd
+
+      - name: Testes automáticos (test.cmd)
+        shell: cmd
+        run: call test.cmd
+
+      - name: Abrir o programa no Windows
+        shell: pwsh
+        run: ./tests/smoke.ps1 -Executable dist/SecretSpot.exe
+
+      - name: Anexar ao release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          gh release upload $env:TAG dist/SecretSpot.exe --clobber --repo $env:REPOSITORY
+          $hash = (Get-FileHash dist/SecretSpot.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "SHA256 (SecretSpot.exe) = $hash"

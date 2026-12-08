@@ -19,6 +19,9 @@ namespace SecretSpot
         private const ushort KeyRelease = 0x0001;
         private const ushort ExtendedKey = 0x0002;
         private const ushort AbsoluteMouse = 0x0001;
+        private const ushort WheelTurned = 0x0400;
+        // How long one notch of the wheel stays visible.
+        private const int WheelVisible = 160;
         // A tap shorter than this is still shown long enough to be seen.
         private const int MinimumVisible = 75;
         private const int StuckCheckDelay = 450;
@@ -33,6 +36,8 @@ namespace SecretSpot
         private int order;
         private int deltaX;
         private int deltaY;
+        private int wheel;
+        private int wheelAt;
         private bool disposed;
 
         public int KeyPresses { get; private set; }
@@ -53,15 +58,17 @@ namespace SecretSpot
             if (users == 0) Unregister();
         }
 
-        public void Pump(int now)
+        // Settles the keys and, without Raw Input, reads the state of the tracked keys.
+        public void Pump(int now, IEnumerable<int> tracked)
         {
             for (int index = 0; index < keys.Length; index++) Settle(ref keys[index], index, now);
             for (int index = 0; index < buttons.Length; index++) Settle(ref buttons[index], ButtonKeys[index], now);
             if (registered || users == 0) return;
 
             // Raw Input was refused: fall back to the key state, which is enough to show held keys.
-            foreach (int key in CatArt.TrackedKeys)
+            foreach (int key in tracked)
             {
+                if (key <= 0 || key >= keys.Length) continue;
                 if (IsDownNow(key)) Press(keys, key, now, false);
                 else Lift(keys, key, now);
             }
@@ -92,6 +99,12 @@ namespace SecretSpot
         public bool IsButtonDown(int index)
         {
             return index >= 0 && index < buttons.Length && buttons[index].Down;
+        }
+
+        // 1 while the wheel turns away from the player (scroll up), -1 towards, 0 when still.
+        public int WheelDirection(int now)
+        {
+            return wheel != 0 && unchecked(now - wheelAt) < WheelVisible ? wheel : 0;
         }
 
         public void TakeMouseDelta(out int x, out int y)
@@ -144,6 +157,7 @@ namespace SecretSpot
             Array.Clear(buttons, 0, buttons.Length);
             deltaX = 0;
             deltaY = 0;
+            wheel = 0;
         }
 
         private void Read(IntPtr handle)
@@ -185,6 +199,15 @@ namespace SecretSpot
                     // Relative motion keeps working in games that hide and recentre the cursor.
                     deltaX = Clamp(deltaX + BitConverter.ToInt32(buffer, data + 12));
                     deltaY = Clamp(deltaY + BitConverter.ToInt32(buffer, data + 16));
+                }
+                if ((buttonFlags & WheelTurned) != 0)
+                {
+                    short notches = BitConverter.ToInt16(buffer, data + 6);
+                    if (notches != 0)
+                    {
+                        wheel = notches > 0 ? 1 : -1;
+                        wheelAt = now;
+                    }
                 }
                 for (int index = 0; index < buttons.Length; index++)
                 {

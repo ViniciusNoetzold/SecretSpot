@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -154,6 +155,19 @@ namespace SecretSpot
             }
             char typed = IsTypingKey(key) ? LayoutCharacter(key) : '\0';
             return typed == '\0' ? "Tecla " + (int)key : char.ToUpperInvariant(typed).ToString();
+        }
+
+        // The character a punctuation key types in the player's layout, or null for any other key.
+        public static string TypedCharacter(int code)
+        {
+            if (!IsTypingKey((Keys)code)) return null;
+            try
+            {
+                char typed = LayoutCharacter((Keys)code);
+                return typed == '\0' || char.IsControl(typed) ? null : char.ToUpperInvariant(typed).ToString();
+            }
+            catch (DllNotFoundException) { return null; }
+            catch (EntryPointNotFoundException) { return null; }
         }
 
         private static char LayoutCharacter(Keys key)

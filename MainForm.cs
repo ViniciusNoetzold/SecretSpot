@@ -31,6 +31,7 @@ namespace SecretSpot
             CatPlacement.TopRight, CatPlacement.TopLeft, CatPlacement.BesideRight, CatPlacement.BesideLeft };
         private static readonly CatSize[] CatSizes = { CatSize.Small, CatSize.Medium, CatSize.Large };
         private static readonly CatStyle[] CatStyles = { CatStyle.Cat, CatStyle.Board };
+        private static readonly int[] CatOpacities = { 100, 85, 70, 50 };
         private static readonly SceneTheme[] Scenes = { SceneTheme.BlueLake, SceneTheme.GreenValley, SceneTheme.Motion,
             SceneTheme.Custom, SceneTheme.None, SceneTheme.Window, SceneTheme.Bedroom, SceneTheme.Forest, SceneTheme.Retro };
 
@@ -47,6 +48,7 @@ namespace SecretSpot
         private readonly ComboBox compactSize;
         private readonly ComboBox pauseMode;
         private readonly CheckBox hideGameTaskbar;
+        private readonly CheckBox muteGame;
         private readonly ComboBox wallpaperDisplays;
         private readonly ComboBox sceneTheme;
         private readonly TrackBar brightness;
@@ -61,6 +63,11 @@ namespace SecretSpot
         private readonly ComboBox catStyle;
         private readonly ComboBox catSize;
         private readonly Button catFloat;
+        private readonly Button catKeys;
+        private readonly ComboBox catOpacity;
+        private readonly CheckBox catLocked;
+        private readonly Button streamButton;
+        private readonly CheckBox startWithWindows;
         private string shortcutName = ShortcutKeys.Describe(Settings.DefaultShortcut);
         private Image artwork;
         private string artworkPath;
@@ -88,6 +95,12 @@ namespace SecretSpot
         public event Action PreviewSceneRequested = delegate { };
         public event Action CoverDismissed = delegate { };
         public event Action<bool> GameTaskbarVisibilityChanged = delegate { };
+        public event Action<bool> MuteOnRecessChanged = delegate { };
+        public event Action<int> CatOpacityChanged = delegate { };
+        public event Action<bool> CatLockedChanged = delegate { };
+        public event Action CatKeysRequested = delegate { };
+        public event Action StreamWindowToggled = delegate { };
+        public event Action<bool> StartWithWindowsChanged = delegate { };
         public event Action TestRequested = delegate { };
         public event Action<int> ShortcutPressed = delegate { };
         public event Action ShortcutCaptureStarted = delegate { };
@@ -169,7 +182,7 @@ namespace SecretSpot
             details.RowCount = 2;
             details.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             details.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            details.RowStyles.Add(new RowStyle(SizeType.Absolute, 264F));
+            details.RowStyles.Add(new RowStyle(SizeType.Absolute, 280F));
             libraryView.Controls.Add(details, 1, 1);
 
             hero = new WallpaperPanel(true);
@@ -243,11 +256,16 @@ namespace SecretSpot
                     PauseModeChanged(PauseModes[pauseMode.SelectedIndex]);
             };
             PlaceSetting(settings, "Pausa ao recolher", pauseMode, 1, 3, 2);
-            hideGameTaskbar = CreateCheckBox("Ocultar botão do jogo na barra de tarefas",
+            hideGameTaskbar = CreateCheckBox("Ocultar o jogo na barra de tarefas",
                 delegate(bool value) { GameTaskbarVisibilityChanged(value); });
             hideGameTaskbar.AccessibleDescription = "Oculta o botão na barra mesmo durante a partida.";
             settings.Controls.Add(hideGameTaskbar, 0, 2);
-            settings.SetColumnSpan(hideGameTaskbar, 3);
+            muteGame = CreateCheckBox("Silenciar o jogo ao recolher",
+                delegate(bool value) { MuteOnRecessChanged(value); });
+            muteGame.AccessibleDescription = "Corta o som do jogo enquanto ele está recolhido e devolve o volume ao retomar.";
+            muteGame.Margin = new Padding(12, 0, 0, 0);
+            settings.Controls.Add(muteGame, 1, 2);
+            settings.SetColumnSpan(muteGame, 2);
             FlowLayoutPanel wallpaperActions = new FlowLayoutPanel();
             wallpaperActions.Dock = DockStyle.Fill;
             wallpaperActions.Margin = new Padding(12, 5, 0, 0);
@@ -272,6 +290,12 @@ namespace SecretSpot
                     WallpaperDisplaysChanged(wallpaperDisplays.SelectedIndex + 1);
             };
             PlaceSetting(settings, "Monitores da prévia", wallpaperDisplays, 0, 5, 1);
+            startWithWindows = CreateCheckBox("Iniciar com o Windows, na bandeja",
+                delegate(bool value) { StartWithWindowsChanged(value); });
+            startWithWindows.AccessibleDescription = "Abre o SecretSpot minimizado na bandeja ao ligar o PC, com o atalho e o gato na tela já ativos.";
+            startWithWindows.Margin = new Padding(12, 0, 0, 0);
+            settings.Controls.Add(startWithWindows, 1, 5);
+            settings.SetColumnSpan(startWithWindows, 2);
 
             TableLayoutPanel scenes = CreateScenePanel();
             sceneTheme = CreateChoice("Lago azul", "Vale verde", "Escuro em movimento", "Minha imagem", "Sem wallpaper",
@@ -368,6 +392,26 @@ namespace SecretSpot
                     CatSizeChanged(CatSizes[catSize.SelectedIndex]);
             };
             PlaceSetting(cat, "Tamanho", catSize, 2, 1, 1);
+            catKeys = CreateButton("Padrão · escolher…", false);
+            catKeys.AccessibleDescription = "Escolha as teclas que aparecem, para jogos que usam outras teclas.";
+            catKeys.Click += delegate { CatKeysRequested(); };
+            PlaceSetting(cat, "Teclas mostradas", catKeys, 0, 3, 1);
+            catOpacity = CreateChoice("Nenhuma", "Pouca", "Média", "Muita");
+            catOpacity.AccessibleDescription = "Deixa o quadro mais transparente no jogo e na tela.";
+            catOpacity.SelectedIndexChanged += delegate
+            {
+                if (!applyingSettings && catOpacity.SelectedIndex >= 0)
+                    CatOpacityChanged(CatOpacities[catOpacity.SelectedIndex]);
+            };
+            PlaceSetting(cat, "Transparência", catOpacity, 1, 3, 1);
+            catLocked = CreateCheckBox("Travar posição", delegate(bool value) { CatLockedChanged(value); });
+            catLocked.AccessibleDescription = "Na tela, os cliques passam através do quadro e ele não pode ser arrastado.";
+            Label lockLabel = CreateLabel("Na tela", 9F, TextMuted);
+            lockLabel.Dock = DockStyle.Fill;
+            lockLabel.Margin = new Padding(12, 0, 0, 1);
+            catLocked.Margin = new Padding(12, 2, 0, 0);
+            cat.Controls.Add(lockLabel, 2, 3);
+            cat.Controls.Add(catLocked, 2, 4);
             FlowLayoutPanel catActions = new FlowLayoutPanel();
             catActions.Dock = DockStyle.Fill;
             catActions.Margin = new Padding(0, 9, 0, 0);
@@ -382,17 +426,23 @@ namespace SecretSpot
             catPreview.AccessibleName = "Prévia do gato ou das teclas";
             catPreview.AccessibleDescription = "Abre uma janela para testar com o teclado e o mouse.";
             catPreview.Size = new Size(78, 34);
-            catPreview.Margin = Padding.Empty;
+            catPreview.Margin = new Padding(0, 0, 6, 0);
             catPreview.Click += delegate { CatPreviewRequested(); };
+            streamButton = CreateButton("Janela para OBS", false);
+            streamButton.AccessibleDescription = "Abre uma janela com fundo verde para capturar no OBS com o filtro Chroma Key.";
+            streamButton.Size = new Size(138, 34);
+            streamButton.Margin = new Padding(0, 0, 6, 0);
+            streamButton.Click += delegate { StreamWindowToggled(); };
+            catActions.Controls.Add(streamButton);
             catActions.Controls.Add(catPreview);
-            cat.Controls.Add(catActions, 0, 3);
+            cat.Controls.Add(catActions, 0, 5);
             cat.SetColumnSpan(catActions, 3);
-            Label catHint = CreateLabel("No jogo, toca só com ele em foco e some junto ao recolher. Na tela, fica por cima de tudo "
-                + "mesmo sem jogo: arraste para onde quiser e use o botão direito para trocar o estilo ou o tamanho.", 9F, TextMuted);
+            Label catHint = CreateLabel("Na tela fica por cima de tudo, mesmo sem jogo: arraste e use o botão direito. Travado, os cliques "
+                + "passam através. No OBS, capture a janela e aplique o filtro Chroma Key.", 9F, TextMuted);
             catHint.Dock = DockStyle.Fill;
             catHint.TextAlign = ContentAlignment.TopLeft;
             catHint.Margin = new Padding(0, 4, 0, 0);
-            cat.Controls.Add(catHint, 0, 4);
+            cat.Controls.Add(catHint, 0, 6);
             cat.SetColumnSpan(catHint, 3);
             details.Controls.Add(CreateSettingsView(settings, scenes, cat), 0, 1);
 
@@ -496,6 +546,14 @@ namespace SecretSpot
             finally { applyingSettings = wasApplying; }
         }
 
+        public void SetMuteOnRecess(bool mute)
+        {
+            bool wasApplying = applyingSettings;
+            applyingSettings = true;
+            try { muteGame.Checked = mute; }
+            finally { applyingSettings = wasApplying; }
+        }
+
         public void SetCatOptions(bool enabled, CatPlacement placement, CatStyle style, CatSize size, bool floating)
         {
             bool wasApplying = applyingSettings;
@@ -508,6 +566,29 @@ namespace SecretSpot
                 catSize.SelectedIndex = Math.Max(0, Array.IndexOf(CatSizes, size));
                 catFloat.Text = floating ? "Tirar da tela" : "Mostrar na tela";
             }
+            finally { applyingSettings = wasApplying; }
+        }
+
+        public void SetOverlayOptions(int opacity, bool locked, int customKeys, bool streamOpen)
+        {
+            bool wasApplying = applyingSettings;
+            applyingSettings = true;
+            try
+            {
+                catOpacity.SelectedIndex = Math.Max(0, Array.IndexOf(CatOpacities, opacity));
+                catLocked.Checked = locked;
+                catKeys.Text = customKeys == 0 ? "Padrão · escolher…"
+                    : (customKeys == 1 ? "1 tecla" : customKeys + " teclas") + " · escolher…";
+                streamButton.Text = streamOpen ? "Fechar janela OBS" : "Janela para OBS";
+            }
+            finally { applyingSettings = wasApplying; }
+        }
+
+        public void SetStartWithWindows(bool enabled)
+        {
+            bool wasApplying = applyingSettings;
+            applyingSettings = true;
+            try { startWithWindows.Checked = enabled; }
             finally { applyingSettings = wasApplying; }
         }
 
@@ -797,14 +878,16 @@ namespace SecretSpot
             cat.Dock = DockStyle.Fill;
             cat.Margin = Padding.Empty;
             cat.ColumnCount = 3;
-            cat.RowCount = 5;
+            cat.RowCount = 7;
             cat.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
             cat.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28F));
             cat.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30F));
-            cat.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
+            cat.RowStyles.Add(new RowStyle(SizeType.Absolute, 26F));
             cat.RowStyles.Add(new RowStyle(SizeType.Absolute, 21F));
             cat.RowStyles.Add(new RowStyle(SizeType.Absolute, 33F));
-            cat.RowStyles.Add(new RowStyle(SizeType.Absolute, 45F));
+            cat.RowStyles.Add(new RowStyle(SizeType.Absolute, 21F));
+            cat.RowStyles.Add(new RowStyle(SizeType.Absolute, 33F));
+            cat.RowStyles.Add(new RowStyle(SizeType.Absolute, 43F));
             cat.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             return cat;
         }
@@ -943,6 +1026,7 @@ namespace SecretSpot
             SyncCompactSizes(current == WindowPreset.Scene);
             pauseMode.Enabled = hasSelection;
             hideGameTaskbar.Enabled = hasSelection;
+            muteGame.Enabled = hasSelection;
         }
 
         private void SyncCompactSizes(bool includeFit)

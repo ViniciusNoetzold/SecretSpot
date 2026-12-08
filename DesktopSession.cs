@@ -21,6 +21,7 @@ namespace SecretSpot
         private const string RecoveryFile = "window.xml";
         private const string TaskbarRecoveryFile = "taskbar.xml";
         private const string FloatingRecoveryFile = "floating.xml";
+        private const string AudioRecoveryFile = "audio.xml";
         private const int ShortcutId = 41;
         private readonly LocalStore store;
         private readonly Settings settings;
@@ -29,6 +30,10 @@ namespace SecretSpot
         private readonly ToolStripMenuItem recessItem;
         private readonly ToolStripMenuItem resumeItem;
         private readonly ToolStripMenuItem floatItem;
+        private readonly ToolStripMenuItem lockItem;
+        private readonly ToolStripMenuItem streamItem;
+        private readonly ToolStripMenuItem startupItem;
+        private StreamWindow stream;
         private readonly ContextMenuStrip catMenu;
         private readonly Timer timer;
         private readonly Timer saveTimer;
@@ -37,6 +42,10 @@ namespace SecretSpot
         private readonly SceneOverlay overlay = new SceneOverlay();
         private readonly GameTaskbar taskbar = new GameTaskbar();
         private readonly CatInput catInput = new CatInput();
+        private readonly GameAudio audio = new GameAudio();
+        // Programs a previous run left muted, unmuted as soon as they play again.
+        private List<string> audioLeftovers = new List<string>();
+        private readonly Timer audioTimer;
         private readonly CatOverlay cat;
         private readonly Dictionary<SceneTheme, SceneArtwork> scenes = new Dictionary<SceneTheme, SceneArtwork>();
         private readonly GameProfile previewProfile = new GameProfile { Preset = WindowPreset.Scene };
@@ -87,7 +96,7 @@ namespace SecretSpot
         private bool altEnterSent;
         private string notice;
 
-        public DesktopSession(LocalStore store)
+        public DesktopSession(LocalStore store, bool startInTray)
         {
             this.store = store;
             Settings saved = store.Read<Settings>(SettingsFile);
@@ -104,7 +113,12 @@ namespace SecretSpot
             menu.Items.Add("Abrir biblioteca", null, delegate { ShowLibrary(); });
             recessItem = (ToolStripMenuItem)menu.Items.Add("Recolher jogo", null, delegate { RequestRecess(); });
             resumeItem = (ToolStripMenuItem)menu.Items.Add("Retomar jogo", null, delegate { Restore(true); });
+            menu.Items.Add(new ToolStripSeparator());
             floatItem = (ToolStripMenuItem)menu.Items.Add("Gato/teclas na tela", null, delegate { SetFloating(!settings.CatFloating); });
+            lockItem = (ToolStripMenuItem)menu.Items.Add("Travar posição na tela", null, delegate { SetLocked(!settings.CatLocked); });
+            streamItem = (ToolStripMenuItem)menu.Items.Add("Janela para OBS", null, delegate { ToggleStream(); });
+            menu.Items.Add(new ToolStripSeparator());
+            startupItem = (ToolStripMenuItem)menu.Items.Add("Iniciar com o Windows", null, delegate { SetStartWithWindows(!Startup.IsEnabled()); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Sair do SecretSpot", null, delegate { ExitApplication(); });
             tray = new NotifyIcon { Icon = icon, Text = "SecretSpot", ContextMenuStrip = menu, Visible = true };
@@ -115,6 +129,8 @@ namespace SecretSpot
             timer.Tick += delegate { Tick(); };
             saveTimer = new Timer { Interval = 280 };
             saveTimer.Tick += delegate { Save(); };
+            audioTimer = new Timer { Interval = 5000 };
+            audioTimer.Tick += delegate { RecoverAudio(); };
             form.GameSelected += Select;
             form.RefreshRequested += async delegate { await ScanLibrary(settings.SteamRoot, false); };
             form.SteamFolderRequested += async delegate { await ChooseSteamFolder(); };
@@ -131,6 +147,7 @@ namespace SecretSpot
             form.GameTaskbarVisibilityChanged += SetGameTaskbarHidden;
             form.PreviewSceneRequested += PreviewScene;
             form.PauseModeChanged += SetPause;
+            form.MuteOnRecessChanged += SetMuteOnRecess;
             form.WallpaperRequested += ChooseWallpaper;
             form.SceneImageRequested += delegate { if (ChooseWallpaperImage()) SetScene(SceneTheme.Custom); };
             form.PreviewWallpaperRequested += delegate { OpenWallpaper(Screen.FromControl(form)); };
@@ -142,6 +159,11 @@ namespace SecretSpot
             form.CatSizeChanged += SetCatSize;
             form.CatFloatToggled += delegate { SetFloating(!settings.CatFloating); };
             form.CatPreviewRequested += PreviewCat;
+            form.CatOpacityChanged += SetOpacity;
+            form.CatLockedChanged += SetLocked;
+            form.CatKeysRequested += ChooseKeys;
+            form.StreamWindowToggled += ToggleStream;
+            form.StartWithWindowsChanged += SetStartWithWindows;
             cat.Moved += spot => {
                 settings.CatFloatX = spot.X;
                 settings.CatFloatY = spot.Y;
@@ -160,15 +182,26 @@ namespace SecretSpot
             form.Shown += async delegate { await ScanLibrary(settings.SteamRoot, false); };
             SystemEvents.DisplaySettingsChanged += DisplaysChanged;
 
+            AudioRecovery mutedBefore = store.Read<AudioRecovery>(AudioRecoveryFile);
+            if (mutedBefore != null && mutedBefore.Sessions != null) audioLeftovers = mutedBefore.Sessions;
+            RecoverAudio();
             RestoreGameOrder();
             RecoverWindow();
             RecoverTaskbar();
             LoadWallpaper();
-            form.Show();
+            Startup.Refresh();
+            if (startInTray)
+            {
+                // Opened with Windows: only the tray icon. The window handle still carries the shortcut.
+                IntPtr handle = form.Handle;
+                if (handle != IntPtr.Zero) form.BeginInvoke(new Action(async () => await ScanLibrary(settings.SteamRoot, false)));
+            }
+            else form.Show();
             SyncProfile();
             UpdatePreferences();
             UpdateStatus();
             SyncCat();
+            if (settings.StreamWindow) OpenStream();
         }
 
         private async Task ChooseSteamFolder()
@@ -321,6 +354,7 @@ namespace SecretSpot
                 profile.Preset == WindowPreset.Scene ? SceneSize(profile) : profile.CompactSize ?? "960x540");
             form.SetSceneOptions(profile.Scene, profile.Brightness);
             form.SetGameTaskbarHidden(profile.HideGameTaskbar);
+            form.SetMuteOnRecess(profile.MuteOnRecess);
             Screen[] screens = Displays();
             var options = new List<DisplayOption> {
                 new DisplayOption { Id = "", Name = "Auto · tela secundária" }
@@ -735,6 +769,7 @@ namespace SecretSpot
                 return;
             }
             notice = null;
+            MuteGame();
             if (!WindowInterop.RecessWithoutActivation(window, true))
             {
                 store.Delete(RecoveryFile);
@@ -996,6 +1031,8 @@ namespace SecretSpot
                 notice = "O jogo demorou a responder. Tente retomar novamente.";
                 SetPhase(Phase.Recessed);
             }
+            // A game can open a new sound stream while hidden, for example when headphones are plugged in.
+            else if (phase == Phase.Recessed) MuteGame();
         }
 
         private void TrackCandidate(IntPtr found)
@@ -1063,6 +1100,8 @@ namespace SecretSpot
             Phase previous = phase;
             phase = next;
             timer.Stop();
+            // The sound comes back with the game, whichever way it came back or went away.
+            if (next == Phase.Playing || next == Phase.Idle) UnmuteGame();
             if (next != Phase.Idle && next != Phase.PreparingRecess)
             {
                 timer.Interval = next == Phase.Recessing || next == Phase.Restoring ? 15
@@ -1081,12 +1120,13 @@ namespace SecretSpot
         {
             bool gameHidden = phase == Phase.PreparingRecess || phase == Phase.Recessing || phase == Phase.Recessed
                 || phase == Phase.Restoring;
+            cat.Configure(settings.CatStyle, settings.CatSize, KeyLayout.Normalize(settings.CatKeys), settings.CatOpacity, settings.CatLocked);
             if (settings.CatFloating && !gameHidden)
-                cat.Float(settings.CatFloatPlaced ? new Point(settings.CatFloatX, settings.CatFloatY) : (Point?)null,
-                    settings.CatSize, settings.CatStyle);
+                cat.Float(settings.CatFloatPlaced ? new Point(settings.CatFloatX, settings.CatFloatY) : (Point?)null);
             else if (!settings.CatFloating && settings.CatEnabled && phase == Phase.Playing && window != IntPtr.Zero && processId != 0)
-                cat.Follow(window, CatArea, () => overlay.VisibleWindow, settings.CatPlacement, settings.CatSize, settings.CatStyle);
+                cat.Follow(window, CatArea, () => overlay.VisibleWindow, settings.CatPlacement);
             else cat.Stop();
+            if (stream != null) stream.SetArt(CurrentArt());
         }
 
         private void SetCatStyle(CatStyle style)
@@ -1113,6 +1153,109 @@ namespace SecretSpot
             UpdatePreferences();
         }
 
+        private void SetLocked(bool locked)
+        {
+            settings.CatLocked = locked;
+            Save();
+            SyncCat();
+            UpdatePreferences();
+        }
+
+        private void SetOpacity(int opacity)
+        {
+            settings.CatOpacity = Math.Max(20, Math.Min(100, opacity));
+            Save();
+            SyncCat();
+            UpdatePreferences();
+        }
+
+        private void ChooseKeys()
+        {
+            using (var picker = new KeyPicker(settings.CatKeys, OverlayArt.For(settings.CatStyle).Keys))
+            {
+                // From the overlay menu the library window may be hidden in the tray: stand on its own then.
+                bool alone = !form.Visible;
+                if (alone)
+                {
+                    picker.StartPosition = FormStartPosition.CenterScreen;
+                    picker.ShowInTaskbar = true;
+                }
+                if (picker.ShowDialog(alone ? null : form) != DialogResult.OK) return;
+                settings.CatKeys = new List<int>(picker.Chosen);
+            }
+            Save();
+            SyncCat();
+            UpdatePreferences();
+        }
+
+        private OverlayArt CurrentArt()
+        {
+            return OverlayArt.For(settings.CatStyle, settings.CatKeys);
+        }
+
+        private void ToggleStream()
+        {
+            if (stream != null) stream.Close();
+            else OpenStream();
+        }
+
+        // The overlay in a normal window on a solid colour, for OBS and other streaming programs.
+        private void OpenStream()
+        {
+            if (stream != null)
+            {
+                stream.Activate();
+                return;
+            }
+            stream = new StreamWindow(catInput, CurrentArt(), settings.StreamColor);
+            var saved = new Rectangle(settings.StreamX, settings.StreamY, settings.StreamWidth, settings.StreamHeight);
+            if (saved.Width >= 120 && saved.Height >= 80 && Screen.AllScreens.Any(screen => screen.WorkingArea.IntersectsWith(saved)))
+            {
+                stream.StartPosition = FormStartPosition.Manual;
+                stream.Bounds = saved;
+            }
+            stream.ColorChanged += color => { settings.StreamColor = color; Save(); };
+            stream.ResizeEnd += delegate { RememberStream(); };
+            stream.FormClosed += delegate {
+                // A closed window that was shown on its own disposes itself.
+                RememberStream();
+                stream = null;
+                // Closing SecretSpot keeps it for the next start; closing the window itself does not.
+                if (!exiting && !resourcesDisposed)
+                {
+                    settings.StreamWindow = false;
+                    Save();
+                    UpdatePreferences();
+                }
+            };
+            stream.Show();
+            settings.StreamWindow = true;
+            Save();
+            UpdatePreferences();
+        }
+
+        private void RememberStream()
+        {
+            if (stream == null || stream.WindowState != FormWindowState.Normal) return;
+            Rectangle bounds = stream.Bounds;
+            settings.StreamX = bounds.X;
+            settings.StreamY = bounds.Y;
+            settings.StreamWidth = bounds.Width;
+            settings.StreamHeight = bounds.Height;
+            saveTimer.Stop();
+            saveTimer.Start();
+        }
+
+        private void SetStartWithWindows(bool enabled)
+        {
+            if (!Startup.SetEnabled(enabled))
+            {
+                notice = "O Windows não permitiu mudar a inicialização automática.";
+                UpdateStatus();
+            }
+            UpdatePreferences();
+        }
+
         // The right click menu of the overlay on the desktop.
         private ContextMenuStrip CreateCatMenu()
         {
@@ -1127,22 +1270,46 @@ namespace SecretSpot
                 CatSize value = values[index];
                 sizes.DropDownItems.Add(new ToolStripMenuItem(names[index], null, delegate { SetCatSize(value); }) { Tag = value });
             }
+            var opacity = new ToolStripMenuItem("Transparência");
+            for (int index = 0; index < OpacityLevels.Length; index++)
+            {
+                int value = OpacityLevels[index];
+                opacity.DropDownItems.Add(new ToolStripMenuItem(OpacityNames[index], null, delegate { SetOpacity(value); }) { Tag = value });
+            }
             menu.Items.Add(catLook);
             menu.Items.Add(boardLook);
             menu.Items.Add(sizes);
+            menu.Items.Add(opacity);
+            menu.Items.Add("Escolher teclas…", null, delegate { ChooseKeys(); });
             menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Travar posição (cliques passam)", null, delegate { SetLocked(true); });
+            menu.Items.Add("Janela para OBS", null, delegate { OpenStream(); });
             menu.Items.Add("Abrir o SecretSpot", null, delegate { ShowLibrary(); });
             menu.Items.Add("Tirar da tela", null, delegate { SetFloating(false); });
             menu.Opening += delegate {
                 catLook.Checked = settings.CatStyle == CatStyle.Cat;
                 boardLook.Checked = settings.CatStyle == CatStyle.Board;
-                foreach (ToolStripItem item in sizes.DropDownItems)
-                {
-                    var choice = item as ToolStripMenuItem;
-                    if (choice != null) choice.Checked = (CatSize)choice.Tag == settings.CatSize;
-                }
+                CheckChoice(sizes, item => (CatSize)item.Tag == settings.CatSize);
+                CheckChoice(opacity, item => (int)item.Tag == ClosestOpacity(settings.CatOpacity));
             };
             return menu;
+        }
+
+        internal static readonly int[] OpacityLevels = { 100, 85, 70, 50 };
+        internal static readonly string[] OpacityNames = { "Nenhuma", "Pouca", "Média", "Muita" };
+
+        internal static int ClosestOpacity(int opacity)
+        {
+            return OpacityLevels.OrderBy(level => Math.Abs(level - opacity)).First();
+        }
+
+        private static void CheckChoice(ToolStripMenuItem parent, Func<ToolStripMenuItem, bool> selected)
+        {
+            foreach (ToolStripItem item in parent.DropDownItems)
+            {
+                var choice = item as ToolStripMenuItem;
+                if (choice != null) choice.Checked = selected(choice);
+            }
         }
 
         // The picture of the game on screen: the client area, or the clipped frame for BattleBlock.
@@ -1157,7 +1324,7 @@ namespace SecretSpot
 
         private void PreviewCat()
         {
-            using (var preview = new CatPreview(catInput, settings.CatStyle))
+            using (var preview = new CatPreview(catInput, CurrentArt()))
                 preview.ShowDialog(form);
         }
 
@@ -1280,6 +1447,50 @@ namespace SecretSpot
             UpdateStatus();
         }
 
+        private void SetMuteOnRecess(bool mute)
+        {
+            if (game == null) return;
+            settings.Profile(game.AppId).MuteOnRecess = mute;
+            Save();
+            if (!mute) UnmuteGame();
+            else if (phase == Phase.Recessing || phase == Phase.Recessed) MuteGame();
+        }
+
+        // Mutes the hidden game and writes the sessions down first, so a crash cannot leave it silent.
+        private void MuteGame()
+        {
+            if (processId == 0 || !CurrentProfile().MuteOnRecess) return;
+            if (audio.Mute(processId)) SaveAudioRecovery();
+        }
+
+        private void UnmuteGame()
+        {
+            if (!audio.Any) return;
+            foreach (string session in audio.Restore())
+                if (!audioLeftovers.Contains(session, StringComparer.OrdinalIgnoreCase)) audioLeftovers.Add(session);
+            SaveAudioRecovery();
+        }
+
+        private void SaveAudioRecovery()
+        {
+            List<string> sessions = audio.Sessions.Union(audioLeftovers, StringComparer.OrdinalIgnoreCase).ToList();
+            if (sessions.Count == 0) store.Delete(AudioRecoveryFile);
+            else store.Write(AudioRecoveryFile, new AudioRecovery { Sessions = sessions });
+            if (audioLeftovers.Count > 0) audioTimer.Start();
+            else audioTimer.Stop();
+        }
+
+        // Gives back the sound an earlier run left muted. Windows keeps a program's mute between runs, so a
+        // game that is not playing now is tried again until it is. Never while SecretSpot mutes a game itself.
+        private void RecoverAudio()
+        {
+            if (audioLeftovers.Count == 0 || audio.Any) return;
+            int before = audioLeftovers.Count;
+            audioLeftovers = GameAudio.Unmute(audioLeftovers);
+            if (audioLeftovers.Count != before) SaveAudioRecovery();
+            else audioTimer.Enabled = audioLeftovers.Count > 0;
+        }
+
         private void ActivateShortcut()
         {
             if (!capturingShortcut) RegisterShortcut(settings.RecessShortcut);
@@ -1391,8 +1602,15 @@ namespace SecretSpot
         {
             form.SetPreferences(settings.WallpaperPath, settings.WallpaperDisplays);
             form.SetCatOptions(settings.CatEnabled, settings.CatPlacement, settings.CatStyle, settings.CatSize, settings.CatFloating);
+            int[] keys = KeyLayout.Normalize(settings.CatKeys);
+            form.SetOverlayOptions(ClosestOpacity(settings.CatOpacity), settings.CatLocked, keys.Length, stream != null);
             form.SetShortcut(settings.RecessShortcut);
+            bool startup = Startup.IsEnabled();
+            form.SetStartWithWindows(startup);
             floatItem.Checked = settings.CatFloating;
+            lockItem.Checked = settings.CatLocked;
+            streamItem.Checked = stream != null;
+            startupItem.Checked = startup;
         }
 
         private void OpenWallpaper(Screen anchor)
@@ -1605,6 +1823,7 @@ namespace SecretSpot
             if (e.CloseReason == CloseReason.WindowsShutDown)
             {
                 if (trayOnly && WindowIsCurrent()) WindowInterop.RestoreWithoutActivation(window);
+                UnmuteGame();
                 RestoreGameOrder();
                 RestoreGameTaskbar();
                 WindowInterop.RestoreWindowStyle(window);
@@ -1644,11 +1863,14 @@ namespace SecretSpot
                 resourcesDisposed = true;
                 SystemEvents.DisplaySettingsChanged -= DisplaysChanged;
                 ReleaseShortcut();
+                UnmuteGame();
                 timer.Dispose();
                 saveTimer.Dispose();
+                audioTimer.Dispose();
                 tray.Visible = false;
                 tray.ContextMenuStrip.Dispose();
                 catMenu.Dispose();
+                if (stream != null) stream.Dispose();
                 tray.Dispose();
                 span.Dispose();
                 cat.Dispose();
