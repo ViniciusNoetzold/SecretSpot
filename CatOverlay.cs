@@ -8,6 +8,7 @@ using System.Windows.Forms;
 
 namespace SecretSpot
 {
+    // Where the overlay sits over a game. On the desktop it stays where the player drags it.
     public enum CatPlacement { BottomRight, BottomLeft, TopRight, TopLeft, BesideRight, BesideLeft }
     public enum CatSize { Small, Medium, Large }
 
@@ -166,30 +167,49 @@ namespace SecretSpot
         private static extern bool GetCursorInfo(ref CursorInfo info);
     }
 
-    // The cat in a corner of the game: a click-through layered window kept just above the game window
-    // (and above the wallpaper overlay), so it hides, floats and restores together with the game.
+    // The overlay window, in one of two modes.
+    // Game: a click-through layered window kept just above the game window (and above the wallpaper
+    // overlay), so it hides, floats and restores together with the game.
+    // Desktop ("Mostrar na tela"): above every window, even with no game open, reacting to any input.
+    // It can be dragged anywhere and a right click asks for its menu.
     internal sealed class CatOverlay : IDisposable
     {
+        private enum Mode { Off, Game, Desktop }
+
         private const int FrameInterval = 15;
         private const int OrderCheckInterval = 200;
+        private const int TopmostCheckInterval = 1000;
         private const int HideWindow = 0;
+        private static readonly IntPtr TopmostWindow = new IntPtr(-1);
+        private const uint NoSize = 0x0001;
+        private const uint NoMove = 0x0002;
+        private const uint NoActivate = 0x0010;
+        private const uint ShowFlag = 0x0040;
         private readonly CatInput input;
         private readonly CatRig rig = new CatRig();
         private readonly Timer timer;
         private LayeredWindow window;
+        private NativeWindow menuOwner;
         private CatSurface surface;
+        private Mode mode;
         private IntPtr game;
         private uint gameProcess;
         private Func<Rectangle> gameArea;
         private Func<IntPtr> anchor;
         private CatPlacement placement;
         private CatSize size;
+        private OverlayArt art = OverlayArt.Cat;
         private Point location;
-        private bool following;
+        private Point desktopSpot;
         private bool shown;
         private bool painted;
         private int nextOrderCheck;
         private bool disposed;
+
+        // The top-left corner the player dropped the desktop overlay at.
+        public event Action<Point> Moved = delegate { };
+        // A right click on the desktop overlay, with the cursor position.
+        public event Action<Point> MenuRequested = delegate { };
 
         public CatOverlay(CatInput input)
         {
@@ -198,13 +218,16 @@ namespace SecretSpot
             timer.Tick += delegate { Step(); };
         }
 
-        public void Follow(IntPtr gameWindow, Func<Rectangle> area, Func<IntPtr> above, CatPlacement where, CatSize scale)
+        public void Follow(IntPtr gameWindow, Func<Rectangle> area, Func<IntPtr> above, CatPlacement where, CatSize scale,
+            CatStyle style)
         {
             if (disposed || gameWindow == IntPtr.Zero) return;
+            Enter(Mode.Game);
             gameArea = area;
             anchor = above;
             placement = where;
             size = scale;
+            UseArt(style);
             if (game != gameWindow)
             {
                 game = gameWindow;
@@ -212,27 +235,31 @@ namespace SecretSpot
                 rig.Reset();
                 painted = false;
             }
-            if (!following)
+            nextOrderCheck = Environment.TickCount;
+            Step();
+        }
+
+        // Puts the overlay on the desktop with its top-left corner at spot, or above the taskbar at
+        // the bottom right when there is none. While it stays out, later calls keep where it was dragged.
+        public void Float(Point? spot, CatSize scale, CatStyle style)
+        {
+            if (disposed) return;
+            if (mode != Mode.Desktop)
             {
-                following = true;
-                input.Acquire();
-                timer.Start();
+                Enter(Mode.Desktop);
+                desktopSpot = spot ?? DefaultSpot(scale, OverlayArt.For(style));
+                rig.Reset();
+                painted = false;
             }
+            size = scale;
+            UseArt(style);
             nextOrderCheck = Environment.TickCount;
             Step();
         }
 
         public void Stop()
         {
-            if (following)
-            {
-                following = false;
-                timer.Stop();
-                input.Release();
-            }
-            game = IntPtr.Zero;
-            gameProcess = 0;
-            Hide();
+            Enter(Mode.Off);
         }
 
         public void Dispose()
@@ -245,9 +272,11 @@ namespace SecretSpot
             surface = null;
             if (window != null) window.DestroyHandle();
             window = null;
+            if (menuOwner != null) menuOwner.DestroyHandle();
+            menuOwner = null;
         }
 
-        internal static Rectangle Layout(Rectangle area, Rectangle display, CatPlacement placement, CatSize scale)
+        internal static Rectangle Layout(Rectangle area, Rectangle display, CatPlacement placement, CatSize scale, OverlayArt look)
         {
             double factor = scale == CatSize.Small ? 0.17 : scale == CatSize.Large ? 0.31 : 0.23;
             double reference = Math.Min(area.Width, area.Height * 16.0 / 9.0);
@@ -255,11 +284,11 @@ namespace SecretSpot
             int margin = Math.Max(4, width / 40);
             bool beside = placement == CatPlacement.BesideRight || placement == CatPlacement.BesideLeft;
             if (!beside) width = Math.Min(width, Math.Max(60, area.Width - 2 * margin));
-            int height = (int)Math.Round(width * CatArt.Height / CatArt.Width);
+            int height = (int)Math.Round(width * look.Height / look.Width);
             if (!beside && height > area.Height - 2 * margin)
             {
                 height = Math.Max(40, area.Height - 2 * margin);
-                width = (int)Math.Round(height * CatArt.Width / CatArt.Height);
+                width = (int)Math.Round(height * look.Width / look.Height);
             }
 
             int bottom = area.Bottom - height - margin;
@@ -282,13 +311,89 @@ namespace SecretSpot
             }
         }
 
+        // On the desktop the size follows the monitor, a little smaller than over a game.
+        internal static Size DesktopSize(Rectangle display, CatSize scale, OverlayArt look)
+        {
+            double factor = scale == CatSize.Small ? 0.12 : scale == CatSize.Large ? 0.22 : 0.16;
+            double reference = Math.Min(display.Width, display.Height * 16.0 / 9.0);
+            int width = (int)Math.Round(Math.Max(150, Math.Min(560, reference * factor)));
+            return new Size(width, (int)Math.Round(width * look.Height / look.Width));
+        }
+
+        // Whole on one monitor: a drop half off the screen, or a monitor that went away, pulls it back.
+        internal static Rectangle KeepOnScreen(Rectangle bounds, Rectangle display)
+        {
+            int x = Math.Max(display.Left, Math.Min(bounds.X, display.Right - bounds.Width));
+            int y = Math.Max(display.Top, Math.Min(bounds.Y, display.Bottom - bounds.Height));
+            return new Rectangle(x, y, bounds.Width, bounds.Height);
+        }
+
+        private static Point DefaultSpot(CatSize scale, OverlayArt look)
+        {
+            Screen screen = Screen.PrimaryScreen;
+            Rectangle free = screen.WorkingArea;
+            Size wanted = DesktopSize(screen.Bounds, scale, look);
+            int margin = Math.Max(8, wanted.Width / 16);
+            return new Point(free.Right - wanted.Width - margin, free.Bottom - wanted.Height - margin);
+        }
+
+        private void Enter(Mode next)
+        {
+            if (mode == next) return;
+            Mode previous = mode;
+            mode = next;
+            if (previous == Mode.Off)
+            {
+                input.Acquire();
+                timer.Start();
+            }
+            else
+            {
+                // Each mode has its own window: click-through over a game, draggable on the desktop.
+                Hide();
+                if (window != null) window.DestroyHandle();
+                window = null;
+                painted = false;
+            }
+            if (next == Mode.Off)
+            {
+                timer.Stop();
+                input.Release();
+            }
+            game = IntPtr.Zero;
+            gameProcess = 0;
+        }
+
+        private void UseArt(CatStyle style)
+        {
+            OverlayArt next = OverlayArt.For(style);
+            if (next == art) return;
+            art = next;
+            if (surface != null) surface.Dispose();
+            surface = null;
+            painted = false;
+        }
+
         private void Step()
         {
-            if (!following || disposed) return;
+            if (disposed || mode == Mode.Off) return;
             int now = Environment.TickCount;
+            try
+            {
+                if (mode == Mode.Desktop) StepDesktop(now);
+                else StepGame(now);
+            }
+            catch (Win32Exception) { Hide(); }
+            catch (ArgumentException) { Hide(); }
+            catch (ExternalException) { Hide(); }
+            catch (OutOfMemoryException) { Hide(); }
+        }
+
+        private void StepGame(int now)
+        {
             if (WindowInterop.GetProcessId(game) != gameProcess || gameProcess == 0 || WindowInterop.IsRecessed(game))
             {
-                // F1, minimize or a closed game: the cat leaves with the window and returns with it.
+                // The recess shortcut, minimize or a closed game: the overlay leaves with the window and returns with it.
                 Hide();
                 nextOrderCheck = now;
                 return;
@@ -302,49 +407,104 @@ namespace SecretSpot
             }
 
             bool beside = placement == CatPlacement.BesideRight || placement == CatPlacement.BesideLeft;
-            Rectangle bounds = Layout(area, beside ? Screen.FromRectangle(area).Bounds : area, placement, size);
-            bool active = ForegroundProcess() == gameProcess;
-            bool changed = rig.Update(input, active, area, now);
-            try
+            Rectangle bounds = Layout(area, beside ? Screen.FromRectangle(area).Bounds : area, placement, size, art);
+            if (!Render(bounds, ForegroundProcess() == gameProcess, area, now, false))
             {
-                if (window == null) window = new LayeredWindow();
-                if (surface == null || surface.Size != bounds.Size)
-                {
-                    if (surface != null) surface.Dispose();
-                    surface = null;
-                    surface = new CatSurface(bounds.Size);
-                    painted = false;
-                }
-
-                bool moved = bounds.Location != location;
-                if (!painted || changed) surface.Paint(rig.Pose);
-                if (!painted || changed || moved)
-                {
-                    if (!surface.Present(window.Handle, bounds.Location))
-                    {
-                        Hide();
-                        return;
-                    }
-                    painted = true;
-                    location = bounds.Location;
-                }
-
-                // Stacking is checked a few times per second; a refused attempt waits for the next check.
-                if (unchecked(now - nextOrderCheck) >= 0)
-                {
-                    IntPtr target = anchor == null ? IntPtr.Zero : anchor();
-                    if (target == IntPtr.Zero) target = game;
-                    shown = WindowInterop.PlaceAbove(window.Handle, target, bounds.Location);
-                    // The wallpaper overlay can vanish between frames; stack on the game itself then.
-                    if (!shown && target != game) shown = WindowInterop.PlaceAbove(window.Handle, game, bounds.Location);
-                    nextOrderCheck = now + OrderCheckInterval;
-                    if (!shown) Hide();
-                }
+                Hide();
+                return;
             }
-            catch (Win32Exception) { Hide(); }
-            catch (ArgumentException) { Hide(); }
-            catch (ExternalException) { Hide(); }
-            catch (OutOfMemoryException) { Hide(); }
+
+            // Stacking is checked a few times per second; a refused attempt waits for the next check.
+            if (unchecked(now - nextOrderCheck) >= 0)
+            {
+                IntPtr target = anchor == null ? IntPtr.Zero : anchor();
+                if (target == IntPtr.Zero) target = game;
+                shown = WindowInterop.PlaceAbove(window.Handle, target, bounds.Location);
+                // The wallpaper overlay can vanish between frames; stack on the game itself then.
+                if (!shown && target != game) shown = WindowInterop.PlaceAbove(window.Handle, game, bounds.Location);
+                nextOrderCheck = now + OrderCheckInterval;
+                if (!shown) Hide();
+            }
+        }
+
+        private void StepDesktop(int now)
+        {
+            Rectangle current;
+            bool dragging = window != null && window.Moving;
+            // While the player drags it, the window position belongs to Windows: follow it, never fight it.
+            if (dragging && TryGetBounds(window.Handle, out current)) desktopSpot = current.Location;
+            Size last = surface == null ? new Size(200, 120) : surface.Size;
+            Screen screen = Screen.FromPoint(new Point(desktopSpot.X + last.Width / 2, desktopSpot.Y + last.Height / 2));
+            var bounds = new Rectangle(desktopSpot, DesktopSize(screen.Bounds, size, art));
+            if (!dragging)
+            {
+                bounds = KeepOnScreen(bounds, screen.Bounds);
+                desktopSpot = bounds.Location;
+            }
+            if (!Render(bounds, true, screen.Bounds, now, dragging))
+            {
+                Hide();
+                return;
+            }
+            if (!shown || unchecked(now - nextOrderCheck) >= 0)
+            {
+                // Checked again every second: another always-on-top window may have covered it.
+                shown = SetWindowPos(window.Handle, TopmostWindow, 0, 0, 0, 0, NoMove | NoSize | NoActivate | ShowFlag);
+                nextOrderCheck = now + TopmostCheckInterval;
+            }
+        }
+
+        // Draws the pose when it changed and hands the frame to the window. In place keeps the window
+        // where it is (during a drag); otherwise it goes to bounds.
+        private bool Render(Rectangle bounds, bool active, Rectangle cursorArea, int now, bool inPlace)
+        {
+            bool changed = rig.Update(input, active, cursorArea, now);
+            if (window == null)
+            {
+                window = new LayeredWindow(mode == Mode.Desktop);
+                window.MoveEnded += OnMoveEnded;
+                window.MenuRequested += RequestMenu;
+                shown = false;
+                painted = false;
+            }
+            if (surface == null || surface.Size != bounds.Size)
+            {
+                if (surface != null) surface.Dispose();
+                surface = null;
+                surface = new CatSurface(bounds.Size, art);
+                painted = false;
+            }
+
+            bool moved = bounds.Location != location;
+            if (!painted || changed) surface.Paint(rig.Pose);
+            if (painted && !changed && !moved) return true;
+            if (!surface.Present(window.Handle, inPlace ? (Point?)null : bounds.Location)) return false;
+            painted = true;
+            location = bounds.Location;
+            return true;
+        }
+
+        // Like the tray icon: a menu only closes on a click elsewhere when a window of ours is in the
+        // foreground, and the overlay itself never takes it. A hidden helper window does.
+        private void RequestMenu()
+        {
+            if (menuOwner == null)
+            {
+                menuOwner = new NativeWindow();
+                menuOwner.CreateHandle(new CreateParams());
+            }
+            SetForegroundWindow(menuOwner.Handle);
+            MenuRequested(Cursor.Position);
+        }
+
+        private void OnMoveEnded()
+        {
+            Rectangle current;
+            if (mode != Mode.Desktop || window == null || !TryGetBounds(window.Handle, out current)) return;
+            desktopSpot = KeepOnScreen(current, Screen.FromRectangle(current).Bounds).Location;
+            location = current.Location;
+            Step();
+            Moved(desktopSpot);
         }
 
         private void Hide()
@@ -353,36 +513,92 @@ namespace SecretSpot
             if (window != null && IsWindowVisible(window.Handle)) ShowWindow(window.Handle, HideWindow);
         }
 
+        private static bool TryGetBounds(IntPtr handle, out Rectangle bounds)
+        {
+            NativeRectangle area;
+            bool found = GetWindowRect(handle, out area);
+            bounds = found ? Rectangle.FromLTRB(area.Left, area.Top, area.Right, area.Bottom) : Rectangle.Empty;
+            return found;
+        }
+
         private static uint ForegroundProcess()
         {
             IntPtr foreground = GetForegroundWindow();
             return foreground == IntPtr.Zero ? 0 : WindowInterop.GetProcessId(foreground);
         }
 
-        // Click-through, never activated, absent from Alt+Tab.
+        // Never activated and absent from Alt+Tab. Over a game every click goes through it; on the
+        // desktop it is always on top and the whole picture works as a title bar for dragging.
         private sealed class LayeredWindow : NativeWindow
         {
             private const int Popup = unchecked((int)0x80000000);
+            private const int Topmost = 0x00000008;
             private const int Transparent = 0x00000020;
             private const int ToolWindow = 0x00000080;
             private const int Layered = 0x00080000;
-            private const int NoActivate = 0x08000000;
+            private const int NoActivateStyle = 0x08000000;
+            private const int ContextMenu = 0x007B;
             private const int NonClientHitTest = 0x0084;
             private const int MouseActivate = 0x0021;
+            private const int NonClientLeftDoubleClick = 0x00A3;
+            private const int NonClientRightDown = 0x00A4;
+            private const int NonClientRightUp = 0x00A5;
+            private const int EnterSizeMove = 0x0231;
+            private const int ExitSizeMove = 0x0232;
+            private const int Caption = 2;
+            private const int PassThrough = -1;
+            private const int ActivateNever = 3;
+            private readonly bool movable;
 
-            public LayeredWindow()
+            public LayeredWindow(bool movable)
             {
-                CreateHandle(new CreateParams {
-                    Style = Popup, ExStyle = Transparent | ToolWindow | Layered | NoActivate, Width = 1, Height = 1
-                });
+                this.movable = movable;
+                int extended = ToolWindow | Layered | NoActivateStyle | (movable ? Topmost : Transparent);
+                CreateHandle(new CreateParams { Style = Popup, ExStyle = extended, Width = 1, Height = 1 });
             }
+
+            public event Action MoveEnded = delegate { };
+            public event Action MenuRequested = delegate { };
+            public bool Moving { get; private set; }
 
             protected override void WndProc(ref Message message)
             {
-                if (message.Msg == NonClientHitTest) message.Result = new IntPtr(-1);
-                else if (message.Msg == MouseActivate) message.Result = new IntPtr(3);
-                else base.WndProc(ref message);
+                switch (message.Msg)
+                {
+                    case NonClientHitTest:
+                        message.Result = new IntPtr(movable ? Caption : PassThrough);
+                        return;
+                    case MouseActivate:
+                        message.Result = new IntPtr(ActivateNever);
+                        return;
+                    case EnterSizeMove:
+                        Moving = true;
+                        break;
+                    case ExitSizeMove:
+                        Moving = false;
+                        base.WndProc(ref message);
+                        MoveEnded();
+                        return;
+                    // No window menu and no maximize on double click: the right click opens our menu.
+                    case NonClientRightDown:
+                    case NonClientLeftDoubleClick:
+                    case ContextMenu:
+                        return;
+                    case NonClientRightUp:
+                        MenuRequested();
+                        return;
+                }
+                base.WndProc(ref message);
             }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeRectangle
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
         }
 
         [DllImport("user32.dll")]
@@ -393,6 +609,15 @@ namespace SecretSpot
 
         [DllImport("user32.dll")]
         private static extern bool ShowWindow(IntPtr window, int command);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr window, out NativeRectangle area);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr window);
     }
 
     // A 32-bit premultiplied surface kept between frames. The still parts are drawn once per size.
@@ -405,10 +630,12 @@ namespace SecretSpot
         private readonly IntPtr previous;
         private readonly Bitmap canvas;
         private readonly Bitmap still;
+        private readonly OverlayArt art;
 
-        public CatSurface(Size size)
+        public CatSurface(Size size, OverlayArt art)
         {
             Size = size;
+            this.art = art;
             IntPtr screen = GetDC(IntPtr.Zero);
             if (screen == IntPtr.Zero) throw new Win32Exception();
             try
@@ -441,8 +668,8 @@ namespace SecretSpot
             using (Graphics graphics = Graphics.FromImage(still))
             {
                 graphics.Clear(Color.Transparent);
-                graphics.ScaleTransform(size.Width / CatArt.Width, size.Height / CatArt.Height);
-                CatArt.DrawBase(graphics);
+                graphics.ScaleTransform(size.Width / art.Width, size.Height / art.Height);
+                art.DrawBase(graphics);
             }
         }
 
@@ -455,12 +682,13 @@ namespace SecretSpot
                 graphics.CompositingMode = CompositingMode.SourceCopy;
                 graphics.DrawImageUnscaled(still, 0, 0);
                 graphics.CompositingMode = CompositingMode.SourceOver;
-                graphics.ScaleTransform(Size.Width / CatArt.Width, Size.Height / CatArt.Height);
-                CatArt.DrawPose(graphics, pose);
+                graphics.ScaleTransform(Size.Width / art.Width, Size.Height / art.Height);
+                art.DrawPose(graphics, pose);
             }
         }
 
-        public bool Present(IntPtr window, Point at)
+        // Without a position the window keeps its place, which is how a drag in progress stays smooth.
+        public bool Present(IntPtr window, Point? at)
         {
             IntPtr screen = GetDC(IntPtr.Zero);
             if (screen == IntPtr.Zero) return false;
@@ -469,7 +697,10 @@ namespace SecretSpot
                 Size size = Size;
                 Point origin = Point.Empty;
                 var blend = new BlendFunction { ConstantAlpha = 255, AlphaFormat = 1 };
-                return UpdateLayeredWindow(window, screen, ref at, ref size, memory, ref origin, 0, ref blend, PerPixelAlpha);
+                if (!at.HasValue)
+                    return UpdateLayeredWindowInPlace(window, screen, IntPtr.Zero, ref size, memory, ref origin, 0, ref blend, PerPixelAlpha);
+                Point destination = at.Value;
+                return UpdateLayeredWindow(window, screen, ref destination, ref size, memory, ref origin, 0, ref blend, PerPixelAlpha);
             }
             finally { ReleaseDC(IntPtr.Zero, screen); }
         }
@@ -518,6 +749,10 @@ namespace SecretSpot
         private static extern bool UpdateLayeredWindow(IntPtr window, IntPtr desktop, ref Point destination,
             ref Size size, IntPtr source, ref Point origin, uint colorKey, ref BlendFunction blend, uint flags);
 
+        [DllImport("user32.dll", SetLastError = true, EntryPoint = "UpdateLayeredWindow")]
+        private static extern bool UpdateLayeredWindowInPlace(IntPtr window, IntPtr desktop, IntPtr destination,
+            ref Size size, IntPtr source, ref Point origin, uint colorKey, ref BlendFunction blend, uint flags);
+
         [DllImport("gdi32.dll")]
         private static extern IntPtr CreateCompatibleDC(IntPtr deviceContext);
 
@@ -535,22 +770,24 @@ namespace SecretSpot
         private static extern bool DeleteObject(IntPtr item);
     }
 
-    // A window to try the cat before a session: it reacts while this window has the focus.
+    // A window to try the overlay before a session: it reacts while this window has the focus.
     internal sealed class CatPreview : Form
     {
         private const int SystemCommand = 0x0112;
         private const int KeyMenu = 0xF100;
         private readonly CatInput input;
+        private readonly OverlayArt art;
         private readonly CatRig rig = new CatRig();
         private readonly Timer timer;
         private readonly Label hint;
         private Bitmap still;
         private Rectangle stage;
 
-        public CatPreview(CatInput input)
+        public CatPreview(CatInput input, CatStyle style)
         {
             this.input = input;
-            Text = "Prévia do gato";
+            art = OverlayArt.For(style);
+            Text = style == CatStyle.Board ? "Prévia das teclas e do mouse" : "Prévia do gato";
             AutoScaleDimensions = new SizeF(96, 96);
             AutoScaleMode = AutoScaleMode.Dpi;
             ClientSize = new Size(640, 470);
@@ -567,7 +804,7 @@ namespace SecretSpot
             hint = new Label {
                 Dock = DockStyle.Bottom, Height = 58, TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false,
                 Text = "Experimente WASD, Espaço, Shift, Ctrl, números e o mouse (mover e clicar).\n"
-                    + "No jogo, o gato fica no canto e some junto com ele no F1. Esc fecha esta prévia."
+                    + "No jogo, fica no canto e some junto com o jogo ao recolher. Esc fecha esta prévia."
             };
             Controls.Add(hint);
             timer = new Timer { Interval = 15 };
@@ -619,15 +856,15 @@ namespace SecretSpot
                 using (Graphics graphics = Graphics.FromImage(still))
                 {
                     graphics.Clear(Color.Transparent);
-                    graphics.ScaleTransform(stage.Width / CatArt.Width, stage.Height / CatArt.Height);
-                    CatArt.DrawBase(graphics);
+                    graphics.ScaleTransform(stage.Width / art.Width, stage.Height / art.Height);
+                    art.DrawBase(graphics);
                 }
             }
             e.Graphics.DrawImageUnscaled(still, stage.Location);
             GraphicsState state = e.Graphics.Save();
             e.Graphics.TranslateTransform(stage.X, stage.Y);
-            e.Graphics.ScaleTransform(stage.Width / CatArt.Width, stage.Height / CatArt.Height);
-            CatArt.DrawPose(e.Graphics, rig.Pose);
+            e.Graphics.ScaleTransform(stage.Width / art.Width, stage.Height / art.Height);
+            art.DrawPose(e.Graphics, rig.Pose);
             e.Graphics.Restore(state);
         }
 
@@ -646,14 +883,15 @@ namespace SecretSpot
         {
             int margin = LogicalToDeviceUnits(20);
             int width = Math.Max(1, ClientSize.Width - 2 * margin);
-            int height = (int)Math.Round(width * CatArt.Height / CatArt.Width);
-            int room = Math.Max(1, ClientSize.Height - hint.Height - margin);
+            int height = (int)Math.Round(width * art.Height / art.Width);
+            int room = Math.Max(1, ClientSize.Height - hint.Height - 2 * margin);
             if (height > room)
             {
                 height = room;
-                width = (int)Math.Round(height * CatArt.Width / CatArt.Height);
+                width = (int)Math.Round(height * art.Width / art.Height);
             }
-            stage = new Rectangle((ClientSize.Width - width) / 2, margin, width, height);
+            // Centred in the room above the hint, whatever the shape of the picture.
+            stage = new Rectangle((ClientSize.Width - width) / 2, margin + (room - height) / 2, width, height);
             Invalidate();
         }
 

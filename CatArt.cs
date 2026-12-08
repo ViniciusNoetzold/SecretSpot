@@ -553,7 +553,7 @@ namespace SecretSpot
                 (int)(from.B + (to.B - from.B) * blend));
         }
 
-        private static GraphicsPath Rounded(RectangleF area, float radius)
+        internal static GraphicsPath Rounded(RectangleF area, float radius)
         {
             var path = new GraphicsPath();
             float diameter = Math.Min(radius * 2, Math.Min(area.Width, area.Height));

@@ -30,9 +30,9 @@ namespace SecretSpot
         private static readonly CatPlacement[] CatPlacements = { CatPlacement.BottomRight, CatPlacement.BottomLeft,
             CatPlacement.TopRight, CatPlacement.TopLeft, CatPlacement.BesideRight, CatPlacement.BesideLeft };
         private static readonly CatSize[] CatSizes = { CatSize.Small, CatSize.Medium, CatSize.Large };
+        private static readonly CatStyle[] CatStyles = { CatStyle.Cat, CatStyle.Board };
         private static readonly SceneTheme[] Scenes = { SceneTheme.BlueLake, SceneTheme.GreenValley, SceneTheme.Motion,
             SceneTheme.Custom, SceneTheme.None, SceneTheme.Window, SceneTheme.Bedroom, SceneTheme.Forest, SceneTheme.Retro };
-        private const string WallpaperHint = "F1 recolhe e retoma o jogo. O tema aparece atrás da janela durante a partida.";
 
         private readonly TableLayoutPanel libraryView;
         private readonly WallpaperPanel hero;
@@ -55,9 +55,13 @@ namespace SecretSpot
         private readonly Button sceneImage;
         private readonly Button scenePreview;
         private readonly Button backFromCover;
+        private readonly ShortcutBox shortcutBox;
         private readonly CheckBox showCat;
         private readonly ComboBox catPlacement;
+        private readonly ComboBox catStyle;
         private readonly ComboBox catSize;
+        private readonly Button catFloat;
+        private string shortcutName = ShortcutKeys.Describe(Settings.DefaultShortcut);
         private Image artwork;
         private string artworkPath;
         private string configuredCompactSize;
@@ -86,9 +90,14 @@ namespace SecretSpot
         public event Action<bool> GameTaskbarVisibilityChanged = delegate { };
         public event Action TestRequested = delegate { };
         public event Action<int> ShortcutPressed = delegate { };
+        public event Action ShortcutCaptureStarted = delegate { };
+        // The combination the player chose, or Keys.None when the choice was cancelled.
+        public event Action<Keys> ShortcutCaptureEnded = delegate { };
         public event Action<bool> CatEnabledChanged = delegate { };
         public event Action<CatPlacement> CatPlacementChanged = delegate { };
+        public event Action<CatStyle> CatStyleChanged = delegate { };
         public event Action<CatSize> CatSizeChanged = delegate { };
+        public event Action CatFloatToggled = delegate { };
         public event Action CatPreviewRequested = delegate { };
 
         public MainForm()
@@ -222,18 +231,12 @@ namespace SecretSpot
             };
             PlaceSetting(settings, "Tamanho da tela", compactSize, 2, 0, 1);
 
-            Label hotkey = CreateLabel("F1", 10F, TextLight, FontStyle.Bold);
-            hotkey.AccessibleDescription = "Pressione F1 para recolher o jogo. Pressione de novo para retomar.";
-            hotkey.TextAlign = ContentAlignment.MiddleCenter;
-            hotkey.BorderStyle = BorderStyle.FixedSingle;
-            hotkey.BackColor = Raised;
-            PlaceSetting(settings, "Atalho para recolher e retomar", hotkey, 0, 3, 1);
-            hotkey.Dock = DockStyle.None;
-            hotkey.Anchor = AnchorStyles.Left;
-            hotkey.Size = new Size(45, 25);
+            shortcutBox = new ShortcutBox();
+            shortcutBox.CaptureStarted += delegate { ShortcutCaptureStarted(); };
+            shortcutBox.CaptureEnded += chosen => ShortcutCaptureEnded(chosen);
+            PlaceSetting(settings, "Atalho para recolher e retomar", shortcutBox, 0, 3, 1);
 
             pauseMode = CreateChoice("Enviar Esc", "Pausa do jogo ao perder foco", "Sem pausa automática");
-            pauseMode.AccessibleDescription = "Escolha como o SecretSpot solicita a pausa ao recolher o jogo com F1.";
             pauseMode.SelectedIndexChanged += delegate
             {
                 if (!applyingSettings && pauseMode.SelectedIndex >= 0)
@@ -328,15 +331,15 @@ namespace SecretSpot
             scenePreview.Margin = new Padding(0, 3, 0, 3);
             scenePreview.Click += delegate { PreviewSceneRequested(); };
             scenes.Controls.Add(scenePreview, 0, 4);
-            sceneHint = CreateLabel(WallpaperHint, 9F, TextMuted);
+            sceneHint = CreateLabel(SceneHintText(true), 9F, TextMuted);
             sceneHint.Dock = DockStyle.Fill;
             sceneHint.Margin = new Padding(12, 3, 0, 3);
             scenes.Controls.Add(sceneHint, 1, 4);
 
             TableLayoutPanel cat = CreateCatPanel();
-            showCat = CreateCheckBox("Mostrar o gato no canto durante o jogo",
+            showCat = CreateCheckBox("Mostrar no canto do jogo durante a partida",
                 delegate(bool value) { CatEnabledChanged(value); });
-            showCat.AccessibleDescription = "Um gato toca teclado e mouse junto com você e some junto com o jogo no F1.";
+            showCat.AccessibleDescription = "O gato, ou as teclas e o mouse, tocam junto com você e somem junto com o jogo ao recolher.";
             cat.Controls.Add(showCat, 0, 0);
             cat.SetColumnSpan(showCat, 3);
             catPlacement = CreateChoice("Dentro · canto inferior direito", "Dentro · canto inferior esquerdo",
@@ -348,28 +351,49 @@ namespace SecretSpot
                 if (!applyingSettings && catPlacement.SelectedIndex >= 0)
                     CatPlacementChanged(CatPlacements[catPlacement.SelectedIndex]);
             };
-            PlaceSetting(cat, "Posição", catPlacement, 0, 1, 1);
+            PlaceSetting(cat, "Posição no jogo", catPlacement, 0, 1, 1);
+            catStyle = CreateChoice("Gato", "Só teclas e mouse");
+            catStyle.AccessibleDescription = "O gato tocando teclado e mouse, ou um quadro mais simples só com as teclas e o mouse.";
+            catStyle.SelectedIndexChanged += delegate
+            {
+                if (!applyingSettings && catStyle.SelectedIndex >= 0)
+                    CatStyleChanged(CatStyles[catStyle.SelectedIndex]);
+            };
+            PlaceSetting(cat, "Estilo", catStyle, 1, 1, 1);
             catSize = CreateChoice("Pequeno", "Médio", "Grande");
-            catSize.AccessibleDescription = "O tamanho acompanha o tamanho da janela do jogo.";
+            catSize.AccessibleDescription = "O tamanho acompanha o tamanho da janela do jogo ou do monitor.";
             catSize.SelectedIndexChanged += delegate
             {
                 if (!applyingSettings && catSize.SelectedIndex >= 0)
                     CatSizeChanged(CatSizes[catSize.SelectedIndex]);
             };
-            PlaceSetting(cat, "Tamanho", catSize, 1, 1, 1);
-            Button catPreview = CreateButton("Prévia do gato", false);
-            catPreview.AccessibleDescription = "Abre uma janela para testar o gato com o teclado e o mouse.";
-            catPreview.Anchor = AnchorStyles.Left | AnchorStyles.Top;
-            catPreview.Size = new Size(148, 34);
-            catPreview.Margin = new Padding(0, 8, 0, 3);
+            PlaceSetting(cat, "Tamanho", catSize, 2, 1, 1);
+            FlowLayoutPanel catActions = new FlowLayoutPanel();
+            catActions.Dock = DockStyle.Fill;
+            catActions.Margin = new Padding(0, 9, 0, 0);
+            catActions.WrapContents = false;
+            catFloat = CreateButton("Mostrar na tela", false);
+            catFloat.AccessibleDescription = "Deixa o quadro por cima de tudo, mesmo sem jogo. Arraste para onde quiser.";
+            catFloat.Size = new Size(138, 34);
+            catFloat.Margin = new Padding(0, 0, 6, 0);
+            catFloat.Click += delegate { CatFloatToggled(); };
+            catActions.Controls.Add(catFloat);
+            Button catPreview = CreateButton("Prévia", false);
+            catPreview.AccessibleName = "Prévia do gato ou das teclas";
+            catPreview.AccessibleDescription = "Abre uma janela para testar com o teclado e o mouse.";
+            catPreview.Size = new Size(78, 34);
+            catPreview.Margin = Padding.Empty;
             catPreview.Click += delegate { CatPreviewRequested(); };
-            cat.Controls.Add(catPreview, 0, 3);
-            Label catHint = CreateLabel("Toca WASD, Espaço, Shift, Ctrl, números e o mouse só com o jogo em foco. "
-                + "Some junto com o jogo no F1. Vale para todos os jogos.", 9F, TextMuted);
+            catActions.Controls.Add(catPreview);
+            cat.Controls.Add(catActions, 0, 3);
+            cat.SetColumnSpan(catActions, 3);
+            Label catHint = CreateLabel("No jogo, toca só com ele em foco e some junto ao recolher. Na tela, fica por cima de tudo "
+                + "mesmo sem jogo: arraste para onde quiser e use o botão direito para trocar o estilo ou o tamanho.", 9F, TextMuted);
             catHint.Dock = DockStyle.Fill;
-            catHint.Margin = new Padding(12, 6, 0, 3);
-            cat.Controls.Add(catHint, 1, 3);
-            cat.SetColumnSpan(catHint, 2);
+            catHint.TextAlign = ContentAlignment.TopLeft;
+            catHint.Margin = new Padding(0, 4, 0, 0);
+            cat.Controls.Add(catHint, 0, 4);
+            cat.SetColumnSpan(catHint, 3);
             details.Controls.Add(CreateSettingsView(settings, scenes, cat), 0, 1);
 
             cover = new WallpaperPanel(false);
@@ -472,7 +496,7 @@ namespace SecretSpot
             finally { applyingSettings = wasApplying; }
         }
 
-        public void SetCatOptions(bool enabled, CatPlacement placement, CatSize size)
+        public void SetCatOptions(bool enabled, CatPlacement placement, CatStyle style, CatSize size, bool floating)
         {
             bool wasApplying = applyingSettings;
             applyingSettings = true;
@@ -480,9 +504,20 @@ namespace SecretSpot
             {
                 showCat.Checked = enabled;
                 catPlacement.SelectedIndex = Math.Max(0, Array.IndexOf(CatPlacements, placement));
+                catStyle.SelectedIndex = Math.Max(0, Array.IndexOf(CatStyles, style));
                 catSize.SelectedIndex = Math.Max(0, Array.IndexOf(CatSizes, size));
+                catFloat.Text = floating ? "Tirar da tela" : "Mostrar na tela";
             }
             finally { applyingSettings = wasApplying; }
+        }
+
+        public void SetShortcut(Keys keys)
+        {
+            shortcutName = ShortcutKeys.Describe(keys);
+            shortcutBox.Value = keys;
+            pauseMode.AccessibleDescription = "Escolha como o SecretSpot solicita a pausa ao recolher o jogo com " + shortcutName + ".";
+            test.AccessibleDescription = "Abre o jogo para testar " + shortcutName + ".";
+            UpdateSceneHint(Scenes[Math.Max(0, sceneTheme.SelectedIndex)]);
         }
 
         public void SetSceneOptions(SceneTheme theme, int level)
@@ -503,7 +538,13 @@ namespace SecretSpot
             bool hasWallpaper = theme != SceneTheme.None;
             scenePreview.Enabled = hasWallpaper;
             sceneImage.Visible = theme == SceneTheme.Custom;
-            sceneHint.Text = hasWallpaper ? WallpaperHint : "F1 recolhe e retoma o jogo. A partida abre sem wallpaper do SecretSpot.";
+            sceneHint.Text = SceneHintText(hasWallpaper);
+        }
+
+        private string SceneHintText(bool hasWallpaper)
+        {
+            return shortcutName + (hasWallpaper ? " recolhe e retoma o jogo. O tema aparece atrás da janela durante a partida."
+                : " recolhe e retoma o jogo. A partida abre sem wallpaper do SecretSpot.");
         }
 
         public void SetSession(string title, string status, string primaryButton, bool canUsePrimary, bool canTest)
@@ -683,7 +724,7 @@ namespace SecretSpot
             tabs.Margin = Padding.Empty;
             tabs.WrapContents = false;
             RadioButton sessionTab = CreateSettingsTab("Sessão", 75);
-            RadioButton[] tabButtons = { sessionTab, CreateSettingsTab("Wallpaper do jogo", 148), CreateSettingsTab("Gato no canto", 118) };
+            RadioButton[] tabButtons = { sessionTab, CreateSettingsTab("Wallpaper do jogo", 148), CreateSettingsTab("Gato e teclas", 118) };
             Control[] sections = { session, scenes, cat };
             Panel pages = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
             for (int index = 0; index < tabButtons.Length; index++)
@@ -756,14 +797,15 @@ namespace SecretSpot
             cat.Dock = DockStyle.Fill;
             cat.Margin = Padding.Empty;
             cat.ColumnCount = 3;
-            cat.RowCount = 4;
+            cat.RowCount = 5;
             cat.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
             cat.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28F));
             cat.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30F));
             cat.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
             cat.RowStyles.Add(new RowStyle(SizeType.Absolute, 21F));
             cat.RowStyles.Add(new RowStyle(SizeType.Absolute, 33F));
-            cat.RowStyles.Add(new RowStyle(SizeType.Absolute, 58F));
+            cat.RowStyles.Add(new RowStyle(SizeType.Absolute, 45F));
+            cat.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             return cat;
         }
 
@@ -1027,6 +1069,194 @@ namespace SecretSpot
             cover.Artwork = artwork;
             if (previous != null)
                 previous.Dispose();
+        }
+
+        // Shows the recess shortcut. A click, Enter or Space starts listening: the next combination
+        // becomes the shortcut, Esc cancels and Backspace or Delete go back to the default.
+        private sealed class ShortcutBox : Control
+        {
+            private const int KeyUpMessage = 0x0101;
+            private const int SystemKeyUpMessage = 0x0105;
+            private const int SystemCharMessage = 0x0106;
+            private readonly Font hintFont = new Font("Segoe UI", 8.5F);
+            private Keys current = Settings.DefaultShortcut;
+            private Keys held;
+            private string problem;
+            private bool capturing;
+            private bool muteAltRelease;
+
+            public ShortcutBox()
+            {
+                SetStyle(ControlStyles.Selectable | ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint
+                    | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+                TabStop = true;
+                Cursor = Cursors.Hand;
+                AccessibleRole = AccessibleRole.PushButton;
+                BackColor = Raised;
+                ForeColor = TextLight;
+                Value = Settings.DefaultShortcut;
+            }
+
+            public event Action CaptureStarted = delegate { };
+            public event Action<Keys> CaptureEnded = delegate { };
+
+            public Keys Value
+            {
+                get { return current; }
+                set
+                {
+                    current = value;
+                    string name = ShortcutKeys.Describe(value);
+                    AccessibleDescription = "Atual: " + name + ". Pressione Enter e depois a nova combinação. Esc cancela e "
+                        + "Backspace volta para " + ShortcutKeys.Describe(Settings.DefaultShortcut) + ".";
+                    Invalidate();
+                    if (IsHandleCreated) AccessibilityNotifyClients(AccessibleEvents.DescriptionChange, -1);
+                }
+            }
+
+            protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+            {
+                if (!capturing)
+                {
+                    if (keyData != Keys.Enter && keyData != Keys.Space) return base.ProcessCmdKey(ref msg, keyData);
+                    Begin();
+                    return true;
+                }
+
+                // While listening every key is ours, Tab and Alt combinations included.
+                Keys key = keyData & Keys.KeyCode;
+                Keys modifiers = keyData & Keys.Modifiers;
+                if (modifiers == Keys.None && key == Keys.Escape) End(Keys.None);
+                else if (modifiers == Keys.None && (key == Keys.Back || key == Keys.Delete)) End(Settings.DefaultShortcut);
+                else if (ShortcutKeys.IsModifier(key))
+                {
+                    held = modifiers;
+                    problem = null;
+                    Invalidate();
+                }
+                else
+                {
+                    problem = ShortcutKeys.Problem(keyData);
+                    if (problem == null) End(keyData);
+                    else
+                    {
+                        held = modifiers;
+                        Invalidate();
+                    }
+                }
+                return true;
+            }
+
+            protected override void WndProc(ref Message message)
+            {
+                if (message.Msg == KeyUpMessage || message.Msg == SystemKeyUpMessage)
+                {
+                    if (capturing)
+                    {
+                        held = ModifierKeys;
+                        Invalidate();
+                    }
+                    // Alt released after choosing would open the window menu.
+                    if (message.Msg == SystemKeyUpMessage && (capturing || muteAltRelease))
+                    {
+                        if ((ModifierKeys & Keys.Alt) == 0) muteAltRelease = false;
+                        return;
+                    }
+                }
+                else if (message.Msg == SystemCharMessage && capturing) return;
+                base.WndProc(ref message);
+            }
+
+            protected override void OnMouseDown(MouseEventArgs e)
+            {
+                base.OnMouseDown(e);
+                if (e.Button != MouseButtons.Left) return;
+                if (!Focused) Focus();
+                if (capturing) End(Keys.None);
+                else Begin();
+            }
+
+            protected override void OnGotFocus(EventArgs e)
+            {
+                base.OnGotFocus(e);
+                Invalidate();
+            }
+
+            protected override void OnLostFocus(EventArgs e)
+            {
+                End(Keys.None);
+                base.OnLostFocus(e);
+                Invalidate();
+            }
+
+            protected override void OnEnabledChanged(EventArgs e)
+            {
+                if (!Enabled) End(Keys.None);
+                base.OnEnabledChanged(e);
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                bool contrast = SystemInformation.HighContrast;
+                Color fill = contrast ? SystemColors.Window : capturing ? Line : Raised;
+                Color border = contrast ? SystemColors.WindowText : capturing || Focused && ShowFocusCues ? Amber : Line;
+                e.Graphics.Clear(fill);
+                using (Pen pen = new Pen(border))
+                    e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+
+                string text;
+                Color color = TextLight;
+                if (!capturing) text = ShortcutKeys.Describe(current);
+                else if (problem != null)
+                {
+                    text = problem;
+                    color = Amber;
+                }
+                else if (held != Keys.None) text = ShortcutKeys.Describe(held) + " + …";
+                else
+                {
+                    text = "Pressione a combinação…";
+                    color = TextMuted;
+                }
+                string side = capturing ? "Esc cancela" : "Alterar";
+                if (contrast) color = SystemColors.WindowText;
+
+                const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine
+                    | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+                int inset = LogicalToDeviceUnits(9);
+                int sideWidth = TextRenderer.MeasureText(e.Graphics, side, hintFont, Size.Empty, flags).Width;
+                Rectangle sideArea = new Rectangle(Math.Max(inset, Width - inset - sideWidth), 0, sideWidth, Height);
+                Rectangle textArea = new Rectangle(inset, 0, Math.Max(0, sideArea.Left - inset - LogicalToDeviceUnits(6)), Height);
+                TextRenderer.DrawText(e.Graphics, text, Font, textArea, color, flags | TextFormatFlags.EndEllipsis);
+                TextRenderer.DrawText(e.Graphics, side, hintFont, sideArea, contrast ? SystemColors.WindowText : TextMuted, flags);
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) hintFont.Dispose();
+                base.Dispose(disposing);
+            }
+
+            private void Begin()
+            {
+                if (capturing) return;
+                capturing = true;
+                held = ModifierKeys;
+                problem = null;
+                Invalidate();
+                CaptureStarted();
+            }
+
+            private void End(Keys chosen)
+            {
+                if (!capturing) return;
+                capturing = false;
+                muteAltRelease = (ModifierKeys & Keys.Alt) != 0;
+                held = Keys.None;
+                problem = null;
+                Invalidate();
+                CaptureEnded(chosen);
+            }
         }
 
         private sealed class PaletteButton : Button

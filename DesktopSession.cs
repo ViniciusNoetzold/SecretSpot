@@ -28,6 +28,8 @@ namespace SecretSpot
         private readonly NotifyIcon tray;
         private readonly ToolStripMenuItem recessItem;
         private readonly ToolStripMenuItem resumeItem;
+        private readonly ToolStripMenuItem floatItem;
+        private readonly ContextMenuStrip catMenu;
         private readonly Timer timer;
         private readonly Timer saveTimer;
         private readonly Icon icon;
@@ -70,7 +72,10 @@ namespace SecretSpot
         private IntPtr floatedWindow;
         private bool floatingRequested;
         private bool showingScenePreview;
+        // The combination registered right now; None while the player picks a new one or when it is taken.
         private Keys shortcut;
+        private bool capturingShortcut;
+        private string shortcutNotice;
         private bool trayOnly;
         private bool scanning;
         private bool exiting;
@@ -99,10 +104,12 @@ namespace SecretSpot
             menu.Items.Add("Abrir biblioteca", null, delegate { ShowLibrary(); });
             recessItem = (ToolStripMenuItem)menu.Items.Add("Recolher jogo", null, delegate { RequestRecess(); });
             resumeItem = (ToolStripMenuItem)menu.Items.Add("Retomar jogo", null, delegate { Restore(true); });
+            floatItem = (ToolStripMenuItem)menu.Items.Add("Gato/teclas na tela", null, delegate { SetFloating(!settings.CatFloating); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Sair do SecretSpot", null, delegate { ExitApplication(); });
             tray = new NotifyIcon { Icon = icon, Text = "SecretSpot", ContextMenuStrip = menu, Visible = true };
             tray.MouseDoubleClick += delegate { ShowLibrary(); };
+            catMenu = CreateCatMenu();
 
             timer = new Timer();
             timer.Tick += delegate { Tick(); };
@@ -131,9 +138,20 @@ namespace SecretSpot
             form.CoverDismissed += ShowLibrary;
             form.CatEnabledChanged += value => { settings.CatEnabled = value; Save(); SyncCat(); };
             form.CatPlacementChanged += value => { settings.CatPlacement = value; Save(); SyncCat(); };
-            form.CatSizeChanged += value => { settings.CatSize = value; Save(); SyncCat(); };
+            form.CatStyleChanged += SetCatStyle;
+            form.CatSizeChanged += SetCatSize;
+            form.CatFloatToggled += delegate { SetFloating(!settings.CatFloating); };
             form.CatPreviewRequested += PreviewCat;
+            cat.Moved += spot => {
+                settings.CatFloatX = spot.X;
+                settings.CatFloatY = spot.Y;
+                settings.CatFloatPlaced = true;
+                Save();
+            };
+            cat.MenuRequested += where => catMenu.Show(where);
             form.ShortcutPressed += id => { if (id == ShortcutId) OnShortcut(); };
+            form.ShortcutCaptureStarted += BeginShortcutCapture;
+            form.ShortcutCaptureEnded += EndShortcutCapture;
             form.HandleCreated += delegate {
                 shortcut = Keys.None;
                 ActivateShortcut();
@@ -150,6 +168,7 @@ namespace SecretSpot
             SyncProfile();
             UpdatePreferences();
             UpdateStatus();
+            SyncCat();
         }
 
         private async Task ChooseSteamFolder()
@@ -843,7 +862,7 @@ namespace SecretSpot
         {
             if (phase == Phase.Recessed)
             {
-                // A minimized window cannot be shown passively, so F1 may activate it.
+                // A minimized window cannot be shown passively, so the shortcut may activate it.
                 Restore(WindowInterop.IsMinimized(window));
                 return;
             }
@@ -1055,13 +1074,75 @@ namespace SecretSpot
             UpdateStatus();
         }
 
-        // The cat is on screen only while the game is: any other phase (F1, hiding, restoring,
-        // loading, closed) takes it away at once.
+        // The overlay leaves with the game: recessing, hiding or restoring takes it away at once, from
+        // the desktop too. Over a game it follows the window while the game plays; "Mostrar na tela"
+        // keeps it where the player dragged it, with or without a game, and replaces the one in the game.
         private void SyncCat()
         {
-            if (settings.CatEnabled && phase == Phase.Playing && window != IntPtr.Zero && processId != 0)
-                cat.Follow(window, CatArea, () => overlay.VisibleWindow, settings.CatPlacement, settings.CatSize);
+            bool gameHidden = phase == Phase.PreparingRecess || phase == Phase.Recessing || phase == Phase.Recessed
+                || phase == Phase.Restoring;
+            if (settings.CatFloating && !gameHidden)
+                cat.Float(settings.CatFloatPlaced ? new Point(settings.CatFloatX, settings.CatFloatY) : (Point?)null,
+                    settings.CatSize, settings.CatStyle);
+            else if (!settings.CatFloating && settings.CatEnabled && phase == Phase.Playing && window != IntPtr.Zero && processId != 0)
+                cat.Follow(window, CatArea, () => overlay.VisibleWindow, settings.CatPlacement, settings.CatSize, settings.CatStyle);
             else cat.Stop();
+        }
+
+        private void SetCatStyle(CatStyle style)
+        {
+            settings.CatStyle = style;
+            Save();
+            SyncCat();
+            UpdatePreferences();
+        }
+
+        private void SetCatSize(CatSize size)
+        {
+            settings.CatSize = size;
+            Save();
+            SyncCat();
+            UpdatePreferences();
+        }
+
+        private void SetFloating(bool floating)
+        {
+            settings.CatFloating = floating;
+            Save();
+            SyncCat();
+            UpdatePreferences();
+        }
+
+        // The right click menu of the overlay on the desktop.
+        private ContextMenuStrip CreateCatMenu()
+        {
+            var menu = new ContextMenuStrip();
+            var catLook = new ToolStripMenuItem("Gato", null, delegate { SetCatStyle(CatStyle.Cat); });
+            var boardLook = new ToolStripMenuItem("Só teclas e mouse", null, delegate { SetCatStyle(CatStyle.Board); });
+            var sizes = new ToolStripMenuItem("Tamanho");
+            string[] names = { "Pequeno", "Médio", "Grande" };
+            CatSize[] values = { CatSize.Small, CatSize.Medium, CatSize.Large };
+            for (int index = 0; index < values.Length; index++)
+            {
+                CatSize value = values[index];
+                sizes.DropDownItems.Add(new ToolStripMenuItem(names[index], null, delegate { SetCatSize(value); }) { Tag = value });
+            }
+            menu.Items.Add(catLook);
+            menu.Items.Add(boardLook);
+            menu.Items.Add(sizes);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Abrir o SecretSpot", null, delegate { ShowLibrary(); });
+            menu.Items.Add("Tirar da tela", null, delegate { SetFloating(false); });
+            menu.Opening += delegate {
+                catLook.Checked = settings.CatStyle == CatStyle.Cat;
+                boardLook.Checked = settings.CatStyle == CatStyle.Board;
+                foreach (ToolStripItem item in sizes.DropDownItems)
+                {
+                    var choice = item as ToolStripMenuItem;
+                    if (choice != null) choice.Checked = (CatSize)choice.Tag == settings.CatSize;
+                }
+            };
+            return menu;
         }
 
         // The picture of the game on screen: the client area, or the clipped frame for BattleBlock.
@@ -1076,7 +1157,7 @@ namespace SecretSpot
 
         private void PreviewCat()
         {
-            using (var preview = new CatPreview(catInput))
+            using (var preview = new CatPreview(catInput, settings.CatStyle))
                 preview.ShowDialog(form);
         }
 
@@ -1090,7 +1171,8 @@ namespace SecretSpot
             {
                 status = candidate == IntPtr.Zero ? "Aguardando a janela do jogo…"
                     : "O jogo está carregando. O perfil será aplicado em instantes…";
-                if (recessOnAttach) status += " F1 recolhe o jogo assim que ele terminar de carregar.";
+                if (recessOnAttach)
+                    status += " " + ShortcutKeys.Describe(settings.RecessShortcut) + " recolhe o jogo assim que ele terminar de carregar.";
                 action = "Cancelar espera";
                 enabled = true;
             }
@@ -1110,7 +1192,9 @@ namespace SecretSpot
                 enabled = true;
             }
             if (!string.IsNullOrEmpty(notice)) status = notice;
-            if (shortcut == Keys.None) status += " F1 está indisponível. As ações também estão na bandeja.";
+            if (shortcut == Keys.None && !capturingShortcut)
+                status += " " + ShortcutKeys.Describe(settings.RecessShortcut) + " está em uso por outro programa. "
+                    + "Troque o atalho em Sessão ou use a bandeja.";
             form.SetSession(title, status, action, enabled, game != null
                 && (phase == Phase.Playing && shortcut != Keys.None || phase == Phase.Idle && !scanning));
             recessItem.Enabled = phase == Phase.Playing;
@@ -1119,8 +1203,9 @@ namespace SecretSpot
 
         private void Test()
         {
-            const string message = "Pressione F1 para recolher o jogo, mesmo com outro aplicativo em primeiro plano. "
-                + "Pressione F1 novamente para mostrá-lo por cima das outras janelas sem tirar o foco do aplicativo aberto.";
+            string key = ShortcutKeys.Describe(settings.RecessShortcut);
+            string message = "Pressione " + key + " para recolher o jogo, mesmo com outro aplicativo em primeiro plano. "
+                + "Pressione " + key + " novamente para mostrá-lo por cima das outras janelas sem tirar o foco do aplicativo aberto.";
             if (MessageBox.Show(form, message, "Testar atalho", MessageBoxButtons.OKCancel,
                 MessageBoxIcon.Information) != DialogResult.OK) return;
             PrimaryAction();
@@ -1197,9 +1282,49 @@ namespace SecretSpot
 
         private void ActivateShortcut()
         {
-            if (shortcut == Keys.None && form.IsHandleCreated &&
-                WindowInterop.RegisterShortcut(form.Handle, ShortcutId, 0, (uint)Settings.DefaultShortcut))
-                shortcut = Settings.DefaultShortcut;
+            if (!capturingShortcut) RegisterShortcut(settings.RecessShortcut);
+        }
+
+        private bool RegisterShortcut(Keys keys)
+        {
+            if (shortcut != Keys.None || !form.IsHandleCreated) return false;
+            if (!WindowInterop.RegisterShortcut(form.Handle, ShortcutId, ShortcutKeys.Modifiers(keys), ShortcutKeys.VirtualKey(keys)))
+                return false;
+            shortcut = keys;
+            return true;
+        }
+
+        // While the player types the new combination the old one must reach the form as plain keys.
+        private void BeginShortcutCapture()
+        {
+            capturingShortcut = true;
+            ReleaseShortcut();
+            UpdateStatus();
+        }
+
+        private void EndShortcutCapture(Keys chosen)
+        {
+            capturingShortcut = false;
+            Keys previous = settings.RecessShortcut;
+            if (chosen != Keys.None && chosen != previous)
+            {
+                if (notice != null && notice == shortcutNotice) notice = null;
+                if (RegisterShortcut(chosen))
+                {
+                    settings.RecessShortcut = chosen;
+                    Save();
+                }
+                else
+                {
+                    // Another program holds it: keep the one that works.
+                    shortcutNotice = ShortcutKeys.Describe(chosen) + " já é usado por outro programa. O atalho continua "
+                        + ShortcutKeys.Describe(previous) + ".";
+                    notice = shortcutNotice;
+                }
+            }
+            ActivateShortcut();
+            form.SetShortcut(settings.RecessShortcut);
+            UpdateStatus();
         }
 
         private void ReleaseShortcut()
@@ -1265,7 +1390,9 @@ namespace SecretSpot
         private void UpdatePreferences()
         {
             form.SetPreferences(settings.WallpaperPath, settings.WallpaperDisplays);
-            form.SetCatOptions(settings.CatEnabled, settings.CatPlacement, settings.CatSize);
+            form.SetCatOptions(settings.CatEnabled, settings.CatPlacement, settings.CatStyle, settings.CatSize, settings.CatFloating);
+            form.SetShortcut(settings.RecessShortcut);
+            floatItem.Checked = settings.CatFloating;
         }
 
         private void OpenWallpaper(Screen anchor)
@@ -1489,7 +1616,8 @@ namespace SecretSpot
             if (trayHintShown || e.CloseReason != CloseReason.UserClosing) return;
             trayHintShown = true;
             tray.ShowBalloonTip(4000, "SecretSpot continua aberto",
-                "F1 segue ativo. Use o ícone da bandeja para abrir a biblioteca ou sair.", ToolTipIcon.Info);
+                (shortcut == Keys.None ? "" : ShortcutKeys.Describe(shortcut) + " segue ativo. ")
+                + "Use o ícone da bandeja para abrir a biblioteca ou sair.", ToolTipIcon.Info);
         }
 
         private void ExitApplication()
@@ -1520,6 +1648,7 @@ namespace SecretSpot
                 saveTimer.Dispose();
                 tray.Visible = false;
                 tray.ContextMenuStrip.Dispose();
+                catMenu.Dispose();
                 tray.Dispose();
                 span.Dispose();
                 cat.Dispose();

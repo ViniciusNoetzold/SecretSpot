@@ -92,6 +92,26 @@ namespace SecretSpot
         public bool CatEnabled { get; set; }
         public CatPlacement CatPlacement { get; set; }
         public CatSize CatSize { get; set; }
+        public CatStyle CatStyle { get; set; }
+        // Shown on the desktop even without a game, where the player last dragged it.
+        public bool CatFloating { get; set; }
+        public bool CatFloatPlaced { get; set; }
+        public int CatFloatX { get; set; }
+        public int CatFloatY { get; set; }
+        // The recess shortcut as a Keys value with its Ctrl, Alt and Shift bits; 0 keeps the default.
+        // Stored as a number because Keys mixes flags and plain values, which XmlSerializer cannot name.
+        public int Shortcut { get; set; }
+        public bool ShouldSerializeShortcut() { return Shortcut != 0; }
+
+        internal Keys RecessShortcut
+        {
+            get
+            {
+                Keys keys = (Keys)Shortcut;
+                return Shortcut != 0 && ShortcutKeys.IsAllowed(keys) ? keys : DefaultShortcut;
+            }
+            set { Shortcut = value == DefaultShortcut ? 0 : (int)value; }
+        }
 
         internal bool Upgrade()
         {
